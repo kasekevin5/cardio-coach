@@ -1,0 +1,1073 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Cardio Coach</title>
+<meta name="description" content="Track your treadmill cardio, level up your workouts, and get cues before every change.">
+<meta name="theme-color" content="#0c1013">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Cardio">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@500;600;700&family=Press+Start+2P&display=swap">
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0c1013; --panel: #161c21; --panel2: #1d252c; --line: #26303a;
+  --fg: #f3f6f5; --muted: #8f9ca5;
+  --walk: #4fc3ff; --run: #ff8a3d; --surge: #ff5fa8;
+  --ok: #5bd68a; --warn: #ffd04d; --danger: #ff6161; --on-accent: #0c1013;
+  --f-num: "Barlow Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+  --f-ui: "Barlow", "Helvetica Neue", Arial, sans-serif;
+  --f-px: "Press Start 2P", ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--fg); font-family: var(--f-ui); font-size: 18px; -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none; user-select: none; overscroll-behavior: none; }
+input, textarea { -webkit-user-select: text; user-select: text; }
+button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; touch-action: manipulation; }
+button:focus-visible { outline: 3px solid var(--warn); outline-offset: 2px; }
+[hidden] { display: none !important; }
+.num { font-family: var(--f-num); font-variant-numeric: tabular-nums; line-height: .9; }
+.lbl { font-size: 13px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+
+.app { min-height: 100%; display: flex; flex-direction: column; gap: 10px; max-width: 560px; margin: 0 auto;
+  padding: calc(env(safe-area-inset-top, 0px) + 8px) max(16px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 12px) max(16px, env(safe-area-inset-left, 0px)); }
+.app.session { min-height: 100%; }
+@media (max-height: 760px) {
+  .app.session { gap: 7px; }
+  .game { height: 78px; }
+  .speed .num { font-size: clamp(80px, 24vw, 120px); }
+  .adj button { height: 42px; }
+  .pair .num { font-size: 44px; }
+  .next .big { font-size: 36px; }
+  .ctrls button { height: 64px; font-size: 22px; }
+  .subctrls button { padding: 4px; }
+}
+
+.top { display: flex; align-items: center; gap: 12px; }
+.top .who { flex: 1; min-width: 0; }
+.top .who b { display: block; font-size: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top .who span { display: block; font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chip-btn { padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; font-weight: 600; font-size: 16px; background: var(--panel); white-space: nowrap; }
+.top .who .brand { font-family: var(--f-px); font-size: 10px; margin-bottom: 4px; letter-spacing: .04em; color: var(--ok); }
+
+/* home */
+.banner { border-radius: 12px; padding: 12px 14px; font-weight: 600; font-size: 16px; line-height: 1.35; background: var(--panel); }
+.banner.good { background: color-mix(in srgb, var(--ok) 16%, var(--panel)); } .banner.good b { color: var(--ok); }
+.banner.owe { background: color-mix(in srgb, var(--warn) 14%, var(--panel)); display: flex; flex-direction: column; gap: 8px; } .banner.owe b { color: var(--warn); }
+.owed-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.owed-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 6px 6px 10px; border-radius: 8px; background: var(--bg); font-weight: 700; font-size: 15px; }
+.owed-chip button { width: 28px; height: 28px; border-radius: 6px; background: var(--panel2); font-size: 14px; color: var(--muted); }
+.week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.day { background: var(--panel); border-radius: 10px; padding: 6px 2px; text-align: center; display: flex; flex-direction: column; gap: 2px; border: 2px solid transparent; }
+.day small { font-size: 12px; color: var(--muted); font-weight: 700; letter-spacing: .05em; }
+.day b { font-family: var(--f-num); font-size: 20px; }
+.day i { font-style: normal; font-size: 12px; font-weight: 700; color: var(--muted); min-height: 15px; }
+.day.done i { color: var(--ok); } .day.done { background: color-mix(in srgb, var(--ok) 14%, var(--panel)); }
+.day.today { border-color: var(--fg); } .day.future { opacity: .45; }
+.weekbar { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.wcount { font-size: 15px; font-weight: 700; color: var(--muted); } .wcount.all { color: var(--ok); }
+.slots { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.slot { position: relative; text-align: left; background: var(--panel); border: 2px solid transparent; border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.slot.next { border-color: var(--ok); } .slot.owed { border-color: var(--warn); }
+.slot.today { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, var(--panel)); }
+.slot .sl { font-family: var(--f-num); font-size: 32px; font-weight: 700; line-height: 1; }
+.slot .sc { font-weight: 700; font-size: 15px; }
+.slot .sv { font-size: 13px; color: var(--muted); line-height: 1.35; }
+.slot .sv .r { color: var(--run); } .slot .sv .w { color: var(--walk); } .slot .sv .s { color: var(--surge); }
+.slot .tag { position: absolute; top: 10px; right: 10px; }
+.slot .chk { font-size: 13px; font-weight: 700; color: var(--ok); } .slot .chk.none { color: var(--muted); font-weight: 600; }
+.lvmeter { display: flex; gap: 2px; margin-top: 2px; } .lvmeter i { flex: 1; height: 4px; border-radius: 2px; background: var(--line); } .lvmeter i.on { background: var(--ok); }
+.log-btn { padding: 14px; border-radius: 14px; border: 2px dashed var(--line); font-size: 17px; font-weight: 700; }
+.donetoday { font-size: 15px; color: var(--muted); }
+.syncl { font-size: 14px; font-weight: 600; color: var(--muted); text-align: center; }
+.syncl.ok { color: var(--ok); } .syncl.error, .syncl.badkey, .syncl.offline { color: var(--warn); }
+
+/* session */
+.game { position: relative; background: linear-gradient(#141a30, #1d2547); border-radius: 12px; overflow: hidden; height: 92px; flex: none; }
+.game canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+.game .glbl { position: absolute; left: 10px; top: 8px; font-family: var(--f-px); font-size: 10px; color: #fff; text-shadow: 2px 2px 0 #000; }
+.game .gtime { position: absolute; right: 10px; top: 8px; font-family: var(--f-px); font-size: 10px; color: var(--warn); text-shadow: 2px 2px 0 #000; }
+.clear { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-family: var(--f-px); font-size: 17px; color: var(--warn);
+  text-shadow: 3px 3px 0 #000, -1px -1px 0 #000; pointer-events: none; text-align: center; line-height: 1.5; }
+@media (prefers-reduced-motion: no-preference) { .clear:not([hidden]) { animation: pop .5s steps(5) both; } }
+@keyframes pop { from { transform: scale(.3); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.rounds { display: flex; gap: 4px; flex: none; }
+.rounds span { flex: 1; min-width: 0; border-radius: 6px; background: var(--panel); font-size: 12px; font-weight: 700; text-align: center; padding: 5px 0; color: var(--muted); position: relative; overflow: hidden; }
+.rounds span b { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--ok) 35%, transparent); }
+.rounds span em { position: relative; font-style: normal; }
+.rounds span.done { background: var(--ok); color: var(--on-accent); }
+.rounds span.cur { outline: 2px solid var(--fg); color: var(--fg); }
+.now { --k: var(--walk); display: flex; flex-direction: column; gap: 6px; }
+.now.run { --k: var(--run); } .now.surge { --k: var(--surge); }
+.moderow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mode { background: var(--k); color: var(--on-accent); font-weight: 700; font-size: 18px; letter-spacing: .06em; text-transform: uppercase; padding: 5px 10px; border-radius: 8px; }
+.offb { font-weight: 700; font-size: 15px; color: var(--ok); }
+.speed { display: flex; align-items: baseline; gap: 10px; color: var(--k); }
+.speed .num { font-size: clamp(96px, 30vw, 170px); font-weight: 700; }
+.speed small { font-family: var(--f-num); font-size: 32px; font-weight: 700; }
+.adj { display: flex; flex-direction: column; gap: 8px; margin-left: auto; align-self: center; }
+.adj button { width: 64px; height: 50px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); font-size: 22px; font-weight: 700; color: var(--fg); }
+.adj button:active { background: var(--fg); color: var(--on-accent); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.pair > div { background: var(--panel); border-radius: 12px; padding: 8px 14px; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
+.pair > .inc { flex-direction: row; align-items: center; justify-content: space-between; padding: 8px 8px 8px 14px; gap: 8px; }
+.pair .inc-l { display: flex; flex-direction: column; gap: 4px; }
+.pair .inc .adj button { width: 50px; height: 40px; background: var(--bg); }
+.pair .num { font-size: 54px; font-weight: 700; }
+.pair .inc.on { background: color-mix(in srgb, var(--warn) 16%, var(--panel)); } .pair .inc.on .num { color: var(--warn); }
+.total { display: flex; justify-content: space-between; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.next { --k: var(--walk); border: 2px solid var(--line); border-radius: 14px; padding: 10px 14px; display: flex; flex-direction: column; gap: 4px; }
+.next.run { --k: var(--run); } .next.surge { --k: var(--surge); }
+.next .row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.next .big { font-family: var(--f-num); font-size: 42px; font-weight: 700; color: var(--k); line-height: 1; }
+.next .meta { font-size: 17px; font-weight: 600; }
+.next .meta.incx { font-family: var(--f-num); font-size: 32px; font-weight: 700; color: var(--warn); line-height: 1; }
+.next .in { font-family: var(--f-num); font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.next.soon { border-color: var(--k); background: color-mix(in srgb, var(--k) 14%, transparent); }
+.next.now10 { border-width: 4px; }
+@media (prefers-reduced-motion: no-preference) { .next.soon { animation: pulse 1s ease-in-out infinite alternate; } .next.now10 { animation-duration: .35s; } }
+@keyframes pulse { to { background: color-mix(in srgb, var(--k) 32%, transparent); } }
+.ctrls { margin-top: auto; display: grid; grid-template-columns: 1fr 1.3fr; gap: 12px; }
+.ctrls button { height: 78px; border-radius: 16px; font-size: 25px; font-weight: 700; }
+.b-sec { background: var(--panel); border: 1px solid var(--line); }
+.b-go { background: var(--ok); color: var(--on-accent); } .b-go.pause { background: var(--warn); }
+.b-next { background: var(--fg); color: var(--on-accent); }
+.subctrls { display: flex; justify-content: space-between; gap: 4px; }
+.subctrls button { font-size: 15px; color: var(--muted); padding: 8px 4px; font-weight: 600; }
+
+/* questions + center states */
+.center { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 16px; }
+.center h1 { font-family: var(--f-num); font-size: 52px; margin: 0; line-height: 1; text-wrap: balance; }
+.center p { margin: 0; font-size: 18px; color: var(--muted); line-height: 1.4; max-width: 38ch; }
+.qstep { font-size: 14px; font-weight: 700; color: var(--muted); letter-spacing: .1em; text-transform: uppercase; }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.stack button { min-height: 64px; border-radius: 14px; font-size: 19px; font-weight: 700; padding: 10px 14px; text-align: left; display: flex; flex-direction: column; gap: 2px; justify-content: center; }
+.stack button small { font-size: 14px; font-weight: 600; opacity: .8; }
+.b-bad { background: var(--panel); border: 2px solid var(--danger); color: var(--danger); }
+.b-meh { background: var(--panel); border: 2px solid var(--warn); color: var(--warn); }
+.b-ghost { background: none; color: var(--muted); min-height: 44px !important; font-size: 16px !important; text-align: center !important; }
+.result-lvl { font-family: var(--f-px); font-size: 14px; line-height: 1.6; color: var(--warn); }
+
+/* sheet */
+.sheet { position: fixed; inset: 0; z-index: 20; background: var(--bg); overflow-y: auto; -webkit-overflow-scrolling: touch;
+  padding: calc(env(safe-area-inset-top, 0px) + 12px) max(16px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 24px) max(16px, env(safe-area-inset-left, 0px)); }
+.sheet-in { max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.sheet-head h2 { margin: 0; font-family: var(--f-num); font-size: 34px; }
+.wk { display: flex; flex-direction: column; gap: 8px; }
+.wk h3 { margin: 0; font-family: var(--f-num); font-size: 26px; }
+.note { font-size: 15px; color: var(--muted); margin: 0; line-height: 1.4; }
+.prow, .hrow, .plrow { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; background: var(--panel); }
+.prow b, .hrow b { display: block; font-size: 16px; }
+.prow small, .hrow small { display: block; color: var(--muted); font-size: 14px; line-height: 1.35; }
+.prow small .r { color: var(--run); } .prow small .w { color: var(--walk); } .prow small .s { color: var(--surge); }
+.plrow { grid-template-columns: auto 1fr auto; padding: 8px 12px; font-size: 16px; }
+.plrow .dot { width: 12px; height: 12px; border-radius: 3px; background: var(--walk); } .plrow .dot.run { background: var(--run); } .plrow .dot.surge { background: var(--surge); }
+.plrow.done { opacity: .5; } .plrow.cur { outline: 2px solid var(--fg); }
+.plrow span:last-child { font-family: var(--f-num); font-size: 20px; font-weight: 700; }
+.plhead { font-family: var(--f-px); font-size: 10px; color: var(--muted); margin-top: 6px; }
+.lvl { font-family: var(--f-num); font-size: 21px; font-weight: 700; color: var(--fg); }
+.meter { display: flex; gap: 3px; margin-top: 6px; } .meter i { flex: 1; height: 6px; border-radius: 3px; background: var(--line); } .meter i.on { background: var(--ok); }
+.stepper { display: flex; gap: 8px; }
+.stepper button { width: 46px; height: 44px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); font-size: 22px; font-weight: 700; }
+.tag { font-size: 12px; font-weight: 700; padding: 4px 7px; border-radius: 6px; letter-spacing: .05em; white-space: nowrap; }
+.tag.ok { background: var(--ok); color: var(--on-accent); } .tag.meh { background: var(--warn); color: var(--on-accent); }
+.tag.bad { background: var(--danger); color: var(--on-accent); } .tag.owe { background: var(--warn); color: var(--on-accent); }
+.hright { display: flex; align-items: center; gap: 8px; }
+.card { background: var(--panel); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; font-size: 16px; line-height: 1.4; }
+.opts { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.opts button { padding: 11px 6px; border-radius: 10px; border: 1px solid var(--line); font-weight: 700; font-size: 15px; background: var(--panel); }
+.opts button[aria-pressed="true"] { background: var(--fg); color: var(--on-accent); border-color: var(--fg); }
+.field { font: inherit; font-size: 16px; padding: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); width: 100%; }
+textarea.field { min-height: 90px; font-family: ui-monospace, monospace; font-size: 13px; }
+.row2 { display: flex; gap: 8px; flex-wrap: wrap; }
+.rules { display: flex; flex-direction: column; gap: 14px; font-size: 16px; line-height: 1.45; }
+.rules h3 { margin: 0; font-family: var(--f-num); font-size: 24px; }
+.rules ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.rules .stop h3 { color: var(--warn); } .rules .red h3 { color: var(--danger); }
+.toast { position: fixed; z-index: 30; top: calc(env(safe-area-inset-top, 0px) + 10px); left: 16px; right: 16px; max-width: 528px; margin: 0 auto;
+  background: var(--fg); color: var(--on-accent); padding: 12px 14px; border-radius: 12px; font-weight: 700; font-size: 16px; line-height: 1.35; }
+.toast .warn { display: block; font-weight: 600; font-size: 14px; margin-top: 4px; }
+.flash { position: fixed; inset: 0; z-index: 25; pointer-events: none; background: var(--ok); opacity: .55; }
+.flash.warn { background: var(--warn); opacity: .35; }
+</style>
+</head>
+<body>
+<div class="app" id="app"></div>
+<div class="sheet" id="sheet" hidden></div>
+<div class="toast" id="toast" role="status" hidden></div>
+<div class="flash" id="flash" hidden></div>
+
+<script>
+'use strict';
+/* =========================================================================
+   Cardio Coach — treadmill cardio tracker + level-based workout builder.
+   Data lives on this phone (localStorage) and, once connected, in your Google Sheet.
+   ========================================================================= */
+
+// ---------- workout plans ----------
+const r1 = x => Math.round(x * 10) / 10;
+const seg = (k, name, min, mph, inc = 0) => ({ k, name, min, mph: r1(mph), inc });
+const W = (name, min, mph = 3.8, inc = 0) => seg('walk', name, min, mph, inc);
+const R = (name, min, mph) => seg('run', name, min, mph);
+const CODES = {
+  A:  { name: 'Run Intervals', desc: 'Brisk walk, then run. Repeat.' },
+  B:  { name: 'Run + Hills',   desc: 'Incline power walk, then flat run.' },
+  L1: { name: 'Hill Walk',     desc: 'Steady incline walk. Big burn, low impact.' },
+  C:  { name: 'Surges',        desc: 'Walk, run, then a 1-min fast surge.' },
+  D:  { name: 'Long Run',      desc: 'Longest nonstop run. Level 8 is 30 min nonstop.' },
+  L2: { name: 'Power Walk',    desc: 'Brisk walk with fast pushes.' },
+};
+const MAX = 8;
+const pick = (arr, w) => arr[Math.min(arr.length, w) - 1];
+function rounds(n, parts) {
+  const out = [];
+  for (let i = 1; i <= n; i++) parts.forEach(([k, name, min, mph, inc]) => out.push(seg(k, `Round ${i} of ${n} · ${name}`, min, mph, inc || 0)));
+  return out;
+}
+function build(code, w) {
+  const s = Math.floor((w - 1) / 2);
+  if (code === 'A') {
+    const v = pick([5.8, 5.9, 5.8, 5.9, 5.8, 5.9, 6.0, 6.1], w);
+    return w <= 2 ? rounds(6, [['walk', 'Walk', 2, 3.8], ['run', 'Run', 3, v]])
+      : w <= 4 ? rounds(5, [['walk', 'Walk', 2, 3.8], ['run', 'Run', 4, v]])
+      : rounds(5, [['walk', 'Walk', 1, 3.8], ['run', 'Run', 5, v]]);
+  }
+  if (code === 'B') {
+    const [n, hill, run, inc] = [[3, 4, 6, 5], [3, 3, 7, 6], [3, 2, 8, 6], [2, 3, 12, 7]][s];
+    const v = pick([5.6, 5.7, 5.7, 5.8, 5.8, 5.9, 5.8, 5.9], w);
+    return rounds(n, [['walk', 'Hill walk', hill, 3.5, inc], ['run', 'Run', run, v]]);
+  }
+  if (code === 'C') {
+    const v = pick([5.7, 5.7, 5.8, 5.8, 5.8, 5.9, 5.9, 6.0], w), sv = Math.min(6.8, r1(6.2 + 0.1 * (w - 1)));
+    return w <= 4 ? rounds(6, [['walk', 'Walk', 2, 3.8], ['run', 'Run', 2, v], ['surge', 'Surge', 1, sv]])
+      : rounds(6, [['walk', 'Walk', 1, 3.8], ['run', 'Run', 3, v], ['surge', 'Surge', 1, sv]]);
+  }
+  if (code === 'D') {
+    const t = [[10, 5, 10, 5], [12, 4, 10, 4], [15, 3, 9, 3], [18, 3, 7, 2], [20, 3, 7], [24, 2, 4], [27, 3], [30]][w - 1];
+    return t.map((m, i) => i % 2 ? W('Walk break', m) : R(t.length === 1 ? '30-min nonstop run' : i ? 'Run' : 'Long run', m, 5.6));
+  }
+  if (code === 'L1') {
+    const inc = [[2, 3, 4, 3, 4, 3], [3, 4, 5, 4, 5, 4], [4, 5, 6, 5, 6, 5], [5, 6, 7, 6, 7, 6]][s], sp = [3.6, 3.6, 3.7, 3.7][s];
+    return inc.map((n, i) => W(`Hill ${i + 1} of 6 · Hill walk`, 5, sp, n));
+  }
+  if (code === 'L2') {
+    const [b, f] = [[3.9, 4.3], [4.0, 4.4], [4.0, 4.5], [4.1, 4.5]][s];
+    return rounds(6, [['walk', 'Brisk walk', 3, b, 1], ['walk', 'Fast walk', 2, f, 1]]);
+  }
+}
+// Split a workout into rounds (or parts) for the round tracker and the runner.
+function stagesOf(list) {
+  const out = [];
+  list.forEach((s, i) => {
+    const m = s.name.match(/^(Round|Hill) (\d+) of (\d+)/);
+    const key = m ? m[1] + m[2] : 'P' + i, last = out[out.length - 1];
+    if (last && last.key === key) { last.to = i + 1; last.min += s.min; }
+    else out.push({ key, label: m ? `${m[1]} ${m[2]}` : `Part ${out.length + 1}`, from: i, to: i + 1, min: s.min });
+  });
+  return out;
+}
+const unitOf = st => st[0].key[0] === 'R' ? { one: 'round', many: 'rounds' } : st[0].key[0] === 'H' ? { one: 'hill', many: 'hills' } : { one: 'part', many: 'parts' };
+const stageAt = (st, idx) => st.findIndex(x => idx >= x.from && idx < x.to);
+
+// Lift slots in order; each has its own cardio session.
+const SLOTS = [['push1', 'Push 1', 'A'], ['pull1', 'Pull 1', 'B'], ['legs1', 'Legs 1', 'L1'], ['push2', 'Push 2', 'C'], ['pull2', 'Pull 2', 'D'], ['legs2', 'Legs 2', 'L2']];
+const SLOT = Object.fromEntries(SLOTS.map(([id, label, code]) => [id, { id, label, code }]));
+const SHORT = { push1: 'Ps1', pull1: 'Pl1', legs1: 'L1', push2: 'Ps2', pull2: 'Pl2', legs2: 'L2' };
+const slotIdx = id => SLOTS.findIndex(s => s[0] === id);
+const isLegs = code => code[0] === 'L';
+
+// ---------- dates ----------
+const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const toId = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const parseDay = id => { const [y, m, d] = id.split('-').map(Number); return new Date(y, m - 1, d); };
+const dayLabel = id => { const d = parseDay(id); return `${DOW[d.getDay()]} ${MON[d.getMonth()]} ${d.getDate()}`; };
+const todayId = () => toId(new Date());
+const diffDays = (a, b) => Math.round((parseDay(a) - parseDay(b)) / 864e5);
+const addDays = (id, n) => { const d = parseDay(id); d.setDate(d.getDate() + n); return toId(d); };
+const weekStart = id => addDays(id, -((parseDay(id).getDay() + 6) % 7));
+
+// ---------- storage ----------
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('cc.' + k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('cc.' + k, JSON.stringify(v)); } catch {} },
+};
+const Z = () => ({ mph: 0, inc: 0 });
+const ADJ0 = () => ({ run: { run: Z(), walk: Z() }, legs: { run: Z(), walk: Z() } });
+function normAdj(src) {
+  const a = ADJ0();
+  if (src) ['run', 'legs'].forEach(f => ['run', 'walk'].forEach(k => { const o = src[f] && src[f][k]; if (o) a[f][k] = { mph: r1(o.mph || 0), inc: o.inc || 0 }; }));
+  return a;
+}
+const normMeta = m => ({ levelsAt: { ...((m && m.levelsAt) || {}) }, adjAt: (m && m.adjAt) || 0, tomb: [...((m && m.tomb) || [])] });
+const normRot = r => ({ owed: [...((r && r.owed) || [])].filter(id => SLOT[id]), at: (r && r.at) || 0 });
+const LV0 = () => Object.fromEntries(Object.keys(CODES).map(c => [c, 1]));
+let LEVELS = { ...LV0(), ...store.get('levels', {}) }, ADJ = normAdj(store.get('adj', null)), HIST = store.get('hist', []),
+  META = normMeta(store.get('meta', null)), ROT = normRot(store.get('rot', null));
+const saveLocal = () => { store.set('levels', LEVELS); store.set('adj', ADJ); store.set('hist', HIST); store.set('meta', META); store.set('rot', ROT); };
+const saveAll = () => { saveLocal(); markDirty(); };
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const uniq = a => [...new Set(a)];
+const famOf = code => isLegs(code) ? 'legs' : 'run';
+const kk = s => s.k === 'walk' ? 'walk' : 'run';
+
+// ---------- levels: answers decide what happens ----------
+// fin: 'yes' | 'no'   feel: 'easy' | 'hard'   knee: 'ok' | 'mild' | 'red'
+function decide(level, a) {
+  if (a.knee === 'red') return { r: 'symptoms', lvl: Math.max(1, level - 1), keep: false };
+  if (a.fin === 'no')   return { r: 'dnf', lvl: Math.max(1, level - 1), keep: false };
+  if (a.knee === 'mild') return { r: 'grind', lvl: level, keep: false };
+  if (a.feel === 'easy') return { r: 'clean', lvl: Math.min(MAX, level + 1), keep: true };
+  return { r: 'grind', lvl: level, keep: true };
+}
+const OUTCOME = {
+  clean:    ['LEVEL UP', 'ok'],
+  grind:    ['REPEAT', 'meh'],
+  dnf:      ['LEVEL DOWN', 'bad'],
+  symptoms: ['KNEE · DOWN', 'bad'],
+};
+function commit(code, tmp) {
+  const f = ADJ[famOf(code)];
+  ['run', 'walk'].forEach(k => { f[k].mph = r1(f[k].mph + tmp[k].mph); f[k].inc += tmp[k].inc; });
+}
+function record(slot, code, level, ans, bonus, date, tmp, rot) {
+  const prev = { levels: { ...LEVELS }, adj: JSON.parse(JSON.stringify(ADJ)), rot: normRot(ROT) };
+  const d = decide(level, ans), now = Date.now();
+  const kept = d.keep && tmp ? tmpText(code, tmp) : '';
+  LEVELS[code] = d.lvl; META.levelsAt[code] = now;
+  if (kept) { commit(code, tmp); META.adjAt = now; }
+  // rotation: anything you chose to owe goes on the owed list; doing an owed workout clears it.
+  let owed = ROT.owed.filter(id => id !== slot);
+  if (rot && rot.mode === 'owe') owed = uniq([...owed, ...rot.passed.filter(id => id !== slot)]);
+  ROT = { owed, at: now };
+  const e = { id: newId(), ts: now, date, slot, code, level, r: d.r, fin: ans.fin, feel: ans.feel || '', knee: ans.knee, bonus, kept,
+    skipped: rot ? rot.passed : [], skipMode: rot ? rot.mode : '', prev };
+  HIST.push(e);
+  return e;
+}
+// how many sessions in a row at the current level for this workout
+function attemptNo(code) {
+  let n = 1; const hs = sortedHist();
+  for (let i = hs.length - 1; i >= 0; i--) { const h = hs[i]; if (h.code !== code) continue; if (h.level === LEVELS[code]) n++; else break; }
+  return n;
+}
+
+// ---------- rotation ----------
+const sortedHist = () => HIST.slice().sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : (x.ts || 0) - (y.ts || 0));
+const lastEntry = () => { const s = sortedHist(); return s[s.length - 1] || null; };
+const rotNext = () => { const l = lastEntry(); return l ? SLOTS[(slotIdx(l.slot) + 1) % SLOTS.length][0] : 'push1'; };
+const upNext = () => ROT.owed[0] || rotNext();
+// the slots you'd be jumping over (in rotation order) by picking this one
+function passedOver(pickId) {
+  if (ROT.owed.includes(pickId)) return [];
+  const out = []; let i = slotIdx(rotNext());
+  for (let n = 0; n < SLOTS.length && SLOTS[i][0] !== pickId; n++, i = (i + 1) % SLOTS.length) if (!ROT.owed.includes(SLOTS[i][0])) out.push(SLOTS[i][0]);
+  return out;
+}
+const names = ids => { const l = ids.map(id => SLOT[id].label); return l.length < 3 ? l.join(' and ') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1]; };
+function offNow() {
+  const t = todayId();
+  if (HIST.some(h => h.date === t)) return 0;
+  const before = HIST.filter(h => h.date < t).map(h => h.date).sort().pop();
+  return before ? diffDays(t, before) - 1 : 0;
+}
+function bonusTmp(code) {
+  const t = { run: Z(), walk: Z() };
+  if (offNow() >= 2) { if (isLegs(code)) t.walk.inc = 1; else t.run.mph = 0.1; }
+  return t;
+}
+const eff = (code, s, tmp) => {
+  const a = ADJ[famOf(code)][kk(s)], t = (tmp && tmp[kk(s)]) || Z();
+  return { mph: Math.max(1, r1(s.mph + a.mph + t.mph)), inc: Math.max(0, Math.min(15, s.inc + a.inc + t.inc)) };
+};
+const fmtOff = o => [o.mph ? `${o.mph > 0 ? '+' : ''}${o.mph.toFixed(1)} mph` : '', o.inc ? `${o.inc > 0 ? '+' : ''}${o.inc} incline` : ''].filter(Boolean).join(', ');
+function tmpText(code, tmp) {
+  return ['run', 'walk'].map(k => { const f = fmtOff(tmp[k]); return f ? `${f} on ${isLegs(code) ? 'leg-day walks' : k === 'run' ? 'runs' : 'run-day walks'}` : ''; }).filter(Boolean).join(' and ');
+}
+
+// ---------- session state ----------
+let S = store.get('session', null);
+if (S && (!SLOT[S.slot] || S.result)) S = null;
+const save = () => store.set('session', S);
+const segs = () => build(S.code, S.level);
+const cur = () => segs()[S.idx];
+const elapsed = () => S.acc + (S.startedAt ? Date.now() - S.startedAt : 0);
+const running = () => !!S.startedAt;
+
+function chooseSlot(slot) {
+  const passed = passedOver(slot);
+  if (!passed.length) return startSlot(slot, null);
+  openOrder(slot, passed, mode => startSlot(slot, { passed, mode }));
+}
+function startSlot(slot, rot) {
+  const code = SLOT[slot].code;
+  S = { slot, code, level: LEVELS[code], idx: 0, acc: 0, startedAt: null, done: false, warned: {}, tmp: bonusTmp(code),
+    bonus: offNow() >= 2 ? offNow() : 0, rot, ans: {}, q: 0 };
+  G.party = null;
+  save(); closeSheet(); render();
+}
+function goHome() { S = null; save(); wake(false); closeSheet(); render(); }
+
+// ---------- sound ----------
+// Tones go through Web Audio and the page's audio session stays 'ambient' (mixes with other apps), so your music keeps playing.
+// "Lower music" mode switches the session to 'transient' just for the cue, which asks iPhone to duck other audio, then back.
+let SND = Object.assign({ voice: true, vol: 'loud', music: 'mix', early: true, count: true }, store.get('sound', {}));
+const saveSnd = () => store.set('sound', SND);
+const setSession = t => { try { if (navigator.audioSession) navigator.audioSession.type = t; } catch {} };
+setSession('ambient');
+const AMP = { normal: 0.5, loud: 0.85, max: 1 };
+function chime(notes, sr) {
+  const pcm = [];
+  notes.forEach(([f, ms, gap]) => {
+    const n = Math.round(sr * ms / 1000), ramp = Math.round(sr * 0.01);
+    for (let i = 0; i < n; i++) {
+      const env = Math.min(1, i / ramp, (n - i) / ramp) * Math.exp(-3 * i / n), x = 2 * Math.PI * f * i / sr;
+      pcm.push(env * (Math.sin(x) + 0.22 * Math.sin(2 * x) + 0.08 * Math.sin(3 * x)) / 1.3);
+    }
+    for (let i = 0; i < Math.round(sr * gap / 1000); i++) pcm.push(0);
+  });
+  return pcm;
+}
+const NOTES = {
+  early: [[587, 220, 60], [587, 220, 0]],
+  soon: [[659, 320, 0]],
+  tick: [[880, 120, 0]],
+  change: [[523, 260, 40], [659, 260, 40], [784, 650, 0]],
+  clear: [[784, 110, 20], [988, 110, 20], [1175, 110, 20], [1568, 380, 0]],
+};
+let ac = null, BUF = {};
+function ensureAc() {
+  if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch { ac = null; } }
+  if (ac && ac.state !== 'running') { try { ac.resume(); } catch {} }
+  if (ac && !BUF.change) Object.keys(NOTES).forEach(k => {
+    const pcm = chime(NOTES[k], ac.sampleRate), b = ac.createBuffer(1, pcm.length, ac.sampleRate);
+    b.getChannelData(0).set(pcm); BUF[k] = b;
+  });
+  return ac;
+}
+function playTone(kind) {
+  const c = ensureAc(); if (!c || !BUF[kind]) return 0;
+  const src = c.createBufferSource(), g = c.createGain();
+  src.buffer = BUF[kind]; g.gain.value = AMP[SND.vol] * (kind === 'tick' ? 0.7 : 1); src.connect(g); g.connect(c.destination); src.start();
+  return BUF[kind].duration * 1000;
+}
+let relT = 0;
+function cue(kind, text) {
+  const duck = SND.music === 'duck';
+  if (duck) { clearTimeout(relT); setSession('transient'); }
+  const release = () => { if (!duck) return; clearTimeout(relT); relT = setTimeout(() => setSession('ambient'), 350); };
+  const ms = playTone(kind);
+  if (text && SND.voice && window.speechSynthesis) {
+    setTimeout(() => {
+      try {
+        speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text); u.volume = 1; u.rate = 1.05;
+        u.onend = u.onerror = release; speechSynthesis.speak(u);
+        relT = setTimeout(release, 8000);
+      } catch { release(); }
+    }, ms + 150);
+  } else setTimeout(release, ms + 100);
+  buzz(kind === 'change' ? [250, 120, 250, 120, 400] : 120);
+}
+const unlockSound = () => ensureAc();
+const buzz = p => { try { navigator.vibrate && navigator.vibrate(p); } catch {} };
+function flash(kind) { const f = $('flash'); f.className = 'flash' + (kind === 'warn' ? ' warn' : ''); f.hidden = false; clearTimeout(flash.t); flash.t = setTimeout(() => f.hidden = true, kind === 'warn' ? 500 : 1200); }
+
+let lock = null;
+async function wake(on) {
+  try {
+    if (on && !lock && 'wakeLock' in navigator) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => lock = null); }
+    if (!on && lock) { await lock.release(); lock = null; }
+  } catch { lock = null; }
+}
+
+// ---------- session actions ----------
+const kindWord = s => s.k === 'run' ? 'Run' : s.k === 'surge' ? 'Surge' : 'Walk';
+function sayNext(c, p) {
+  const e = eff(S.code, c, S.tmp), pe = p ? eff(S.code, p, S.tmp) : null;
+  return `${kindWord(c)}, ${e.mph.toFixed(1)}${!pe || e.inc !== pe.inc ? `, incline ${e.inc}` : ''}`;
+}
+function startPause() {
+  unlockSound();
+  if (running()) { S.acc = elapsed(); S.startedAt = null; wake(false); }
+  else { S.startedAt = Date.now(); wake(true); }
+  save(); render();
+}
+function advanceTo(newIdx, over, how) {
+  const list = segs(), prevIdx = S.idx;
+  if (newIdx >= list.length) return finish();
+  S.idx = newIdx; S.acc = Math.max(0, over); S.startedAt = running() ? Date.now() : null; S.warned = {};
+  const st = stagesOf(list), ps = stageAt(st, prevIdx), ns = stageAt(st, newIdx);
+  if (ns > ps) celebrate(st[ps].label, ps + 1, st.length);
+  if (how !== 'manual') {
+    cue('change', sayNext(list[newIdx], list[newIdx - 1])); flash();
+    if (how === 'catchup') toast(`The workout moved on while the app was in the background. Now: ${sayNext(list[newIdx])}.`, 'Use Control Center to change songs so the app stays on screen.');
+  }
+  save(); render();
+}
+function goNext() { advanceTo(S.idx + 1, 0, 'manual'); }
+function goBack() {
+  if (elapsed() > 5000 || S.idx === 0) S.acc = 0; else { S.idx--; S.acc = 0; }
+  S.warned = {};
+  if (running()) S.startedAt = Date.now();
+  save(); render();
+}
+function finish() {
+  const st = stagesOf(segs());
+  S.done = true; S.startedAt = null; S.idx = segs().length - 1; S.acc = 0; S.q = 0; S.ans = {}; wake(false);
+  celebrate('WORKOUT', st.length, st.length, true);
+  cue('clear', 'Workout complete.');
+  save(); render();
+}
+function restart() { const { slot, rot } = S; startSlot(slot, rot); }
+function adjust(what, d) {
+  const c = cur(), e = eff(S.code, c, S.tmp), key = kk(c), t = S.tmp[key];
+  if (what === 'mph') { if (e.mph + d * 0.1 < 1) return; t.mph = r1(t.mph + d * 0.1); }
+  else { if (e.inc + d < 0 || e.inc + d > 15) return; t.inc += d; }
+  save();
+  const who = isLegs(S.code) ? 'Walk blocks' : key === 'run' ? 'Runs and surges' : 'Walk blocks';
+  toast(`${who} ${d > 0 ? 'up' : 'down'} for the rest of this session. Finish it with no knee issues to keep it.`,
+    t.mph > 0 && t.inc > 0 ? 'Plan rule: don’t raise speed and incline at the same time.' : '');
+  render();
+}
+function answer(key, val) {
+  S.ans[key] = val;
+  S.q = key === 'fin' ? (val === 'yes' ? 1 : 2) : key === 'feel' ? 2 : 3;
+  if (S.q === 3) {
+    const e = record(S.slot, S.code, S.level, S.ans, S.bonus, todayId(), S.tmp, S.rot);
+    saveAll(); S.result = { r: e.r, lvl: LEVELS[S.code], kept: e.kept, id: e.id };
+  }
+  save(); render();
+}
+
+// ---------- ticking: warnings before every change ----------
+let wasHidden = false;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { wasHidden = true; return; }
+  if (S && running()) wake(true);
+  tick(); syncSoon(300);
+});
+function tick() {
+  if (!S || !running() || S.done) return;
+  const list = segs();
+  let left = cur().min * 60000 - elapsed();
+  if (left <= 0) {
+    // catch up if the phone was in the background through one or more changes
+    let i = S.idx, over = -left, n = 0;
+    while (over >= 0 && i < list.length) { i++; n++; if (i >= list.length) break; if (over < list[i].min * 60000) break; over -= list[i].min * 60000; }
+    const how = (n > 1 || wasHidden) && over > 4000 ? 'catchup' : 'auto';
+    wasHidden = false;
+    return advanceTo(i, over, how);
+  }
+  wasHidden = false;
+  const w = S.warned || (S.warned = {}), last = S.idx >= list.length - 1, nx = list[S.idx + 1];
+  if (!last) {
+    if (SND.early && left <= 30500 && left > 11000 && !w.e) { w.e = 1; cue('early', `In 30 seconds, ${sayNext(nx, cur())}`); flash('warn'); save(); }
+    if (left <= 10500 && left > 4000 && !w.s) { w.s = 1; cue('soon', SND.early ? '' : `Get ready: ${sayNext(nx, cur())}`); save(); }
+    if (SND.count) for (const n of [3, 2, 1]) if (left <= n * 1000 && left > (n - 1) * 1000 && !w['c' + n]) { w['c' + n] = 1; playTone('tick'); }
+  }
+  renderClock();
+}
+setInterval(tick, 200);
+
+// ---------- 8-bit runner (original character) ----------
+const PAL = { K: '#1a1a2e', H: '#3b2a20', B: '#ff8a3d', S: '#f2c194', E: '#1a1a2e', T: '#4fc3ff', P: '#2d3a8c', W: '#f3f6f5', R: '#ff5fa8' };
+const TOP = ['...HHHH...', '..HHHHHH..', 'BBBBBBBB..', '..SSSSES..', '..SSSSSS..', '...SSSS...'];
+const ARM_A = ['..TTTTTT..', '.STTTTTTSS', 'S..TTTT...', '...TTTT...'];
+const ARM_B = ['..TTTTTT..', '..TTTTTT..', '..STTTTS..', '...TTTT...'];
+const LEG_A = ['...PPPP...', '..PP..PP..', '.SS....SS.', 'WW......WW', 'RR......RR'];
+const LEG_B = ['...PPPP...', '...PPPP...', '...SS.SS..', '...SS.SS..', '...WW.WW..'];
+const LEG_J = ['...PPPP...', '..PP..PP..', '..SS..SS..', '..WW..WW..', '..........'];
+const FRAMES = { a: [...TOP, ...ARM_A, ...LEG_A], b: [...TOP, ...ARM_B, ...LEG_B], j: [...TOP, ...ARM_A, ...LEG_J], stand: [...TOP, ...ARM_B, ...LEG_B] };
+let G = { party: null, parts: [], raf: 0 };
+function celebrate(label, n, total, final) {
+  G.party = { t0: performance.now(), label: final ? 'WORKOUT CLEAR!' : `${label.toUpperCase()} CLEAR!`, sub: `★ ${n}/${total}`, final };
+  G.parts = Array.from({ length: 14 }, () => ({ x: 0.92 + Math.random() * 0.05, y: 0.4, vx: (Math.random() - 0.6) * 0.012, vy: -0.02 - Math.random() * 0.02, c: ['#ffd04d', '#5bd68a', '#ff5fa8', '#4fc3ff'][Math.floor(Math.random() * 4)] }));
+}
+function drawSprite(ctx, f, x, y, px) {
+  f.forEach((row, ry) => { for (let rx = 0; rx < row.length; rx++) { const c = PAL[row[rx]]; if (c) { ctx.fillStyle = c; ctx.fillRect(x + rx * px, y + ry * px, px, px); } } });
+}
+function drawGame(now) {
+  const cv = $('cv'); if (!cv || !S) { G.raf = 0; return; }
+  const dpr = Math.min(3, window.devicePixelRatio || 1), Wd = cv.clientWidth, Ht = cv.clientHeight;
+  if (cv.width !== Math.round(Wd * dpr)) { cv.width = Math.round(Wd * dpr); cv.height = Math.round(Ht * dpr); }
+  const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.imageSmoothingEnabled = false; ctx.clearRect(0, 0, Wd, Ht);
+  const list = segs(), st = stagesOf(list), si = Math.max(0, stageAt(st, S.idx)), stage = st[si];
+  const px = 3, groundY = Ht - 18, x0 = 14, x1 = Wd - 30;
+  // pixel stars in the sky
+  ctx.fillStyle = 'rgba(255,255,255,.35)';
+  for (let i = 0; i < 18; i++) ctx.fillRect((i * 97 + 13) % Wd, 26 + (i * 37) % (groundY - 40), 2, 2);
+  // ground: one block per step in this round, colored by walk/run/surge
+  let gx = x0; const span = x1 - x0;
+  for (let i = stage.from; i < stage.to; i++) {
+    const w = span * list[i].min / stage.min, col = list[i].k === 'run' ? '#ff8a3d' : list[i].k === 'surge' ? '#ff5fa8' : '#4fc3ff';
+    ctx.fillStyle = col; ctx.fillRect(gx, groundY, w, 6);
+    ctx.fillStyle = 'rgba(0,0,0,.35)'; for (let t = gx; t < gx + w; t += 6) ctx.fillRect(t, groundY + 6, 3, 3);
+    ctx.fillStyle = '#5a4632'; ctx.fillRect(gx, groundY + 9, w, Ht - groundY - 9);
+    if (i > stage.from) { ctx.fillStyle = '#fff'; ctx.fillRect(gx, groundY - 6, 2, 6); }
+    gx += w;
+  }
+  // finish flag
+  ctx.fillStyle = '#ddd'; ctx.fillRect(x1 + 4, groundY - 34, 3, 34);
+  ctx.fillStyle = si < st.length - 1 ? '#5bd68a' : '#ffd04d'; ctx.fillRect(x1 + 7, groundY - 34, 14, 9);
+  // runner position within the round
+  const before = list.slice(stage.from, S.idx).reduce((a, s) => a + s.min * 60000, 0);
+  const prog = S.done ? 1 : Math.min(1, (before + Math.min(elapsed(), cur().min * 60000)) / (stage.min * 60000));
+  let rx = x0 + prog * (span - 10 * px), ry = groundY - 15 * px, frame = FRAMES.stand;
+  const p = G.party, pt = p ? (now - p.t0) / 1000 : 9;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (p && pt < 1.6) {
+    // round clear: jump at the flag, then the banner
+    rx = x1 - 10 * px; frame = FRAMES.j;
+    if (!reduce && pt < 0.8) ry -= Math.sin(Math.min(1, pt / 0.8) * Math.PI) * 30;
+  } else if (S.done) { rx = x1 - 10 * px; frame = FRAMES.stand; }
+  else if (running()) {
+    const k = cur().k, period = k === 'walk' ? 260 : k === 'surge' ? 90 : 140;
+    frame = Math.floor(now / period) % 2 ? FRAMES.a : FRAMES.b;
+    if (!reduce && frame === FRAMES.a) ry -= 2;
+  }
+  drawSprite(ctx, frame, Math.round(rx), Math.round(ry), px);
+  // sparkles
+  if (p && pt < 1.6 && !reduce) G.parts.forEach(q => { q.x += q.vx; q.y += q.vy; q.vy += 0.0016; ctx.fillStyle = q.c; ctx.fillRect(q.x * Wd, q.y * Ht, 4, 4); });
+  const banner = $('clear');
+  if (banner) {
+    const show = p && (pt < 2.4 || p.final);
+    if (show && banner.hidden) { banner.innerHTML = `${p.label}<br><span style="font-size:11px;color:#fff">${p.sub}</span>`; banner.hidden = false; }
+    if (!show && !banner.hidden) banner.hidden = true;
+  }
+  if (p && pt >= 2.4 && !p.final) G.party = null;
+  G.raf = requestAnimationFrame(drawGame);
+}
+function startGameLoop() { if (!G.raf) G.raf = requestAnimationFrame(drawGame); }
+
+// ---------- rendering ----------
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const mmss = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const totalMin = list => list.reduce((a, s) => a + s.min, 0);
+function summary(code, list, tmp) {
+  const all = list.map(s => ({ ...s, ...eff(code, s, tmp) })), st = stagesOf(list);
+  const runs = all.filter(s => s.k === 'run'), surge = all.find(s => s.k === 'surge');
+  const shape = st.length > 1 && st[0].key[0] !== 'P' ? `${st.length} ${st[0].key[0] === 'H' ? 'hills' : 'rounds'} · ` : '';
+  if (runs.length) {
+    const runMin = all.filter(s => s.k !== 'walk').reduce((a, s) => a + s.min, 0);
+    return `${shape}<span class="r">Run ${uniq(runs.map(s => s.mph.toFixed(1))).join(' / ')}</span>${surge ? ` <span class="s">surge ${surge.mph.toFixed(1)}</span>` : ''} · ${runMin} min running`;
+  }
+  const sp = uniq(all.map(s => s.mph.toFixed(1))), incs = all.map(s => s.inc);
+  return `${shape}<span class="w">Walk ${sp.length > 1 ? sp[0] + '–' + Math.max(...sp) : sp[0]}</span> · incline ${Math.min(...incs) === Math.max(...incs) ? incs[0] : Math.min(...incs) + '–' + Math.max(...incs)}`;
+}
+const resultTag = r => { const [t, c] = OUTCOME[r] || ['LOGGED', 'meh']; return `<span class="tag ${c}">${t}</span>`; };
+const meter = (n, cls = 'lvmeter') => `<div class="${cls}">${Array.from({ length: MAX }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</div>`;
+
+function render() {
+  const on = (id, f) => { const el = $(id); if (el) el.onclick = f; };
+  if (!S) renderHome(); else renderSession();
+  on('menu', openMenu); on('go', startPause); on('nx', goNext); on('bk', goBack); on('rs', restart); on('plan', openPlan);
+  on('rules1', openRules); on('home', goHome); on('md', finish); on('logPast', () => openLogForm());
+  on('sUp', () => adjust('mph', 1)); on('sDn', () => adjust('mph', -1)); on('iUp', () => adjust('inc', 1)); on('iDn', () => adjust('inc', -1));
+  document.querySelectorAll('[data-ans]').forEach(b => b.onclick = () => answer(b.dataset.ans, b.dataset.v));
+  on('qback', () => { S.q = S.q === 2 && S.ans.fin === 'yes' ? 1 : 0; save(); render(); });
+  on('undoRes', () => { undoLast(); render(); });
+  document.querySelectorAll('.slot').forEach(b => b.onclick = () => chooseSlot(b.dataset.slot));
+  document.querySelectorAll('[data-drop]').forEach(b => b.onclick = () => {
+    ROT = { owed: ROT.owed.filter(id => id !== b.dataset.drop), at: Date.now() }; saveAll(); render();
+    toast(`${SLOT[b.dataset.drop].label} is no longer owed.`);
+  });
+}
+
+function renderHome() {
+  $('app').className = 'app';
+  const t = todayId(), last = lastEntry(), off = offNow(), ws = weekStart(t), nx = upNext();
+  const weekDone = SLOTS.filter(([id]) => HIST.some(h => h.slot === id && h.date >= ws)).length;
+  const todays = HIST.filter(h => h.date === t);
+  const lastLine = last ? `Last: ${SLOT[last.slot].label} on ${dayLabel(last.date)}${off ? ` · ${off} day${off > 1 ? 's' : ''} off` : ''}` : 'No workouts logged yet';
+  const days = Array.from({ length: 7 }, (_, i) => addDays(ws, i));
+  $('app').innerHTML = `
+    <div class="top"><div class="who"><span class="brand">CARDIO COACH</span><b>${dayLabel(t)}</b><span>${lastLine}</span></div><button class="chip-btn" id="menu">Menu</button></div>
+    ${ROT.owed.length ? `<div class="banner owe"><span><b>Owed:</b> you passed ${ROT.owed.length > 1 ? 'these' : 'this'} earlier. ${SLOT[ROT.owed[0]].label} is up next.</span>
+      <div class="owed-row">${ROT.owed.map(id => `<span class="owed-chip">${SLOT[id].label}<button data-drop="${id}" aria-label="Stop owing ${SLOT[id].label}">✕</button></span>`).join('')}</div></div>` : ''}
+    ${off >= 2 ? `<div class="banner good"><b>Rested ${off} days.</b> Today gets +0.1 mph on runs, or +1 incline on a leg-day walk.</div>` : ''}
+    <div class="weekbar"><span class="lbl">This week</span><span class="wcount ${weekDone === SLOTS.length ? 'all' : ''}">${weekDone} of ${SLOTS.length} done</span></div>
+    <div class="week">${days.map(d => { const hs = HIST.filter(h => h.date === d);
+      return `<div class="day ${hs.length ? 'done' : ''} ${d === t ? 'today' : ''} ${d > t ? 'future' : ''}"><small>${DOW[parseDay(d).getDay()]}</small><b>${parseDay(d).getDate()}</b><i>${hs.length ? hs.map(h => SHORT[h.slot]).join(' ') : d < t ? '–' : ''}</i></div>`; }).join('')}</div>
+    ${todays.length ? `<div class="donetoday">Logged today: ${todays.map(h => SLOT[h.slot].label).join(', ')}</div>` : ''}
+    <span class="lbl">Which workout today?</span>
+    <div class="slots">${SLOTS.map(([id, label, code]) => {
+      const done = lastDone(id), isToday = done && done.date === t, thisWeek = done && done.date >= ws, owed = ROT.owed.includes(id);
+      const tag = isToday ? '<span class="tag ok">✓ TODAY</span>' : owed ? '<span class="tag owe">OWED</span>' : id === nx ? '<span class="tag ok">NEXT</span>' : '';
+      return `
+      <button class="slot ${isToday ? 'today' : owed ? 'owed' : id === nx ? 'next' : ''}" data-slot="${id}">${tag}
+        <span class="sl">${label}</span><span class="sc">${CODES[code].name}</span>
+        <span class="chk ${thisWeek ? '' : 'none'}">${thisWeek ? `✓ ${isToday ? 'Done today' : dayLabel(done.date)}` : done ? `Last ${dayLabel(done.date)}` : 'Not done yet'}</span>
+        <span class="sv">Level ${LEVELS[code]} · ${summary(code, build(code, LEVELS[code]), bonusTmp(code))}</span>${meter(LEVELS[code])}
+      </button>`; }).join('')}</div>
+    <button class="log-btn" id="logPast">✓ Log a workout I already did</button>
+    ${syncLine()}`;
+}
+const lastDone = slot => HIST.filter(h => h.slot === slot).reduce((a, h) => !a || h.date >= a.date ? h : a, null);
+
+function renderSession() {
+  const app = $('app'), x = CODES[S.code], list = segs(), st = stagesOf(list);
+  app.className = 'app session';
+  const top = `<div class="top"><div class="who"><b>${SLOT[S.slot].label} · ${x.name}</b><span>Level ${S.level} of ${MAX} · attempt ${attemptNo(S.code)}${S.bonus ? ` · rested ${S.bonus}d` : ''}</span></div><button class="chip-btn" id="menu">Menu</button></div>`;
+  if (S.result) return renderResult(top);
+  if (S.done) return renderQuestions(top, list);
+  const c = cur(), n = list[S.idx + 1], si = stageAt(st, S.idx);
+  const ce = eff(S.code, c, S.tmp), ne = n ? eff(S.code, n, S.tmp) : null;
+  const a = ADJ[famOf(S.code)][kk(c)], t = S.tmp[kk(c)];
+  const o = fmtOff({ mph: r1(a.mph + t.mph), inc: a.inc + t.inc });
+  const arrow = n ? (ne.mph > ce.mph ? '▲' : ne.mph < ce.mph ? '▼' : '') : '';
+  const incx = n && ne.inc !== ce.inc;
+  const fresh0 = S.idx === 0 && S.acc === 0 && !running();
+  app.innerHTML = top + `
+    <div class="game"><canvas id="cv"></canvas><span class="glbl" id="glbl">${st[si].label.toUpperCase()}/${st.length}</span><span class="gtime" id="gtime"></span><div class="clear" id="clear" hidden></div></div>
+    <div class="rounds" id="rounds">${st.map((s, i) => `<span class="${i < si ? 'done' : i === si ? 'cur' : ''}"><b style="width:0"></b><em>${i < si ? '✓' : st.length > 8 ? i + 1 : s.label.replace(/^(Round|Hill|Part) /, '')}</em></span>`).join('')}</div>
+    <section class="now ${c.k}" aria-live="polite">
+      <div class="moderow"><span class="mode">${esc(c.name.replace(/^(Round|Hill) \d+ of \d+ · /, ''))}</span>${o ? `<span class="offb">${o} vs plan</span>` : ''}</div>
+      <div class="speed"><span class="num">${ce.mph.toFixed(1)}</span><small>MPH</small>
+        <div class="adj"><button id="sUp" aria-label="Raise speed 0.1">▲</button><button id="sDn" aria-label="Lower speed 0.1">▼</button></div></div>
+      <div class="pair">
+        <div class="inc ${ce.inc ? 'on' : ''}"><div class="inc-l"><span class="lbl">Incline</span><span class="num">${ce.inc}</span></div>
+          <div class="adj"><button id="iUp" aria-label="Raise incline 1">▲</button><button id="iDn" aria-label="Lower incline 1">▼</button></div></div>
+        <div><span class="lbl">Step left</span><span class="num" id="left">${mmss(c.min * 60000 - elapsed())}</span></div>
+      </div>
+    </section>
+    ${n ? `<section class="next ${n.k}" id="next">
+        <div class="row"><span class="lbl">Next · ${esc(n.name.replace(/^(Round|Hill) \d+ of \d+ · /, ''))}</span><span class="in" id="in"></span></div>
+        <div class="row"><span class="big">${arrow} ${ne.mph.toFixed(1)} <span style="font-size:22px">MPH</span></span>
+          <span class="meta ${incx ? 'incx' : ''}">${incx ? (ne.inc > ce.inc ? '▲ ' : '▼ ') : ''}Incline ${ne.inc}</span></div>
+      </section>`
+    : `<section class="next" id="next"><div class="row"><span class="lbl">Last step</span><span class="in" id="in"></span></div><span class="meta">Then the treadmill’s cool-down.</span></section>`}
+    <div class="total"><span id="tot"></span><span>Step ${S.idx + 1} of ${list.length}</span></div>
+    <div class="ctrls">
+      <button class="b-go ${running() ? 'pause' : ''}" id="go">${running() ? 'Pause' : fresh0 ? 'Start' : 'Resume'}</button>
+      <button class="b-next" id="nx">${n ? 'Next ▶' : 'Finish ✓'}</button>
+    </div>
+    <div class="subctrls"><button id="bk">◀ Back</button><button id="plan">Full plan</button><button id="rs">Restart</button><button id="md">End & log</button></div>`;
+  renderClock(); startGameLoop();
+}
+
+function renderQuestions(top, list) {
+  const st = stagesOf(list), q = S.q || 0, unit = unitOf(st);
+  const head = `<div class="game"><canvas id="cv"></canvas><div class="clear" id="clear" hidden></div></div>`;
+  const back = q > 0 ? `<button class="b-ghost" id="qback">◀ Back</button>` : '';
+  let body;
+  if (q === 0) body = `<span class="qstep">Question 1 of 3</span><h1>Did you finish every ${unit.one} as planned?</h1>
+    <p>${totalMin(list)} min · ${st.length} ${st.length > 1 ? unit.many : unit.one} at level ${S.level}.</p>
+    <div class="stack"><button class="b-go" data-ans="fin" data-v="yes">Yes, finished it all<small>No stopping, no slowing below the plan</small></button>
+      <button class="b-meh" data-ans="fin" data-v="no">No, I couldn’t finish it<small>Stopped, slowed down, or cut it short</small></button></div>`;
+  else if (q === 1) body = `<span class="qstep">Question 2 of 3</span><h1>How hard was it?</h1>
+    <div class="stack"><button class="b-go" data-ans="feel" data-v="easy">Not hard anymore<small>I could handle more. Move me up.</small></button>
+      <button class="b-meh" data-ans="feel" data-v="hard">Hard, but I finished<small>Keep me here until it feels easier.</small></button></div>${back}`;
+  else body = `<span class="qstep">Question 3 of 3</span><h1>How’s the knee?</h1>
+    <div class="stack"><button class="b-go" data-ans="knee" data-v="ok">Felt fine</button>
+      <button class="b-meh" data-ans="knee" data-v="mild">Stiff, achy, or the quad cramped<small>Level stays put</small></button>
+      <button class="b-bad" data-ans="knee" data-v="red">Pain, swelling, buckling or locking<small>Level drops one. Get it checked.</small></button></div>${back}`;
+  $('app').innerHTML = top + head + `<div class="center">${body}</div>`;
+  startGameLoop();
+}
+const RESULT = {
+  clean: (r, x) => ['Level up!', `${x.name} moves up to level ${r.lvl}.${r.kept ? ` Your ${r.kept} carries forward.` : ''}`],
+  grind: (r, x) => ['Level holds', `${x.name} stays at level ${r.lvl} until it stops feeling hard.${r.kept ? ` Your ${r.kept} carries forward.` : ''}`],
+  dnf: (r, x) => ['Back one level', `${x.name} drops to level ${r.lvl} so you can build up to it again. Today’s speed changes were not kept.`],
+  symptoms: (r, x) => ['Knee first', `${x.name} drops to level ${r.lvl}. Get the knee checked if it buckles, locks, keeps swelling, tingles, or has sharp pain at one spot.`],
+};
+function renderResult(top) {
+  const [h, p] = RESULT[S.result.r](S.result, CODES[S.code]);
+  $('app').innerHTML = top + `<div class="center"><span class="result-lvl">LEVEL ${S.result.lvl}/${MAX}</span><h1>${h}</h1>${meter(S.result.lvl, 'meter')}<p>${p}</p>
+    <p>Check the knee again in 2–6 hours and tomorrow morning.</p>
+    <div class="stack"><button class="b-go" id="home">Done</button><button class="b-ghost" id="undoRes">Undo and re-answer</button></div></div>`;
+}
+function undoLast() {
+  const h = HIST[HIST.length - 1]; if (!h || !h.prev) return;
+  HIST.pop(); const now = Date.now();
+  LEVELS = { ...LEVELS, ...h.prev.levels }; ADJ = normAdj(h.prev.adj); if (h.prev.rot) ROT = { ...normRot(h.prev.rot), at: now };
+  META.tomb.push(h.id); META.levelsAt[h.code] = now; META.adjAt = now; saveAll();
+  if (S && S.result && S.result.id === h.id) { S.result = null; S.q = 0; S.ans = {}; save(); }
+  return h;
+}
+
+function renderClock() {
+  if (!S || S.done || S.result || !$('left')) return;
+  const list = segs(), c = list[S.idx], e = elapsed(), left = c.min * 60000 - e;
+  const before = list.slice(0, S.idx).reduce((a, s) => a + s.min * 60000, 0);
+  $('left').textContent = mmss(left);
+  if ($('in')) $('in').textContent = (S.idx < list.length - 1 ? 'in ' : 'ends in ') + mmss(left);
+  if ($('tot')) $('tot').textContent = `${mmss(before + e)} of ${totalMin(list)}:00`;
+  const st = stagesOf(list), si = stageAt(st, S.idx), stage = st[si];
+  const inStage = list.slice(stage.from, S.idx).reduce((a, s) => a + s.min * 60000, 0) + e;
+  if ($('gtime')) $('gtime').textContent = mmss(stage.min * 60000 - inStage);
+  const cell = $('rounds') && $('rounds').children[si]; if (cell) cell.firstChild.style.width = Math.min(100, inStage / (stage.min * 600)) + '%';
+  const nx = $('next'); if (nx) { nx.classList.toggle('soon', left <= 30000); nx.classList.toggle('now10', left <= 10000); }
+}
+
+// ---------- sheets (menus) ----------
+let SHEET = '';
+function sheet(name, html, after) {
+  SHEET = name; const sh = $('sheet'); sh.innerHTML = `<div class="sheet-in">${html}</div>`; sh.hidden = false;
+  const c = $('close'); if (c) c.onclick = closeSheet; if (after) after(sh);
+}
+function closeSheet() { $('sheet').hidden = true; SHEET = ''; }
+
+function openOrder(slot, passed, go) {
+  const nextLbl = SLOT[rotNext()].label;
+  sheet('order', `<div class="sheet-head"><h2>Out of order</h2><button class="chip-btn" id="close">Cancel</button></div>
+    <p class="note" style="font-size:18px;color:var(--fg)">Next in your rotation is <b>${nextLbl}</b>, but you picked <b>${SLOT[slot].label}</b>.</p>
+    <p class="note">What should happen to ${names(passed)}?</p>
+    <div class="stack"><button class="b-meh" id="oOwe">Owe ${names(passed)}<small>It stays flagged and comes up next until you do it.</small></button>
+      <button class="b-sec" id="oSkip">Skip ${passed.length > 1 ? 'them' : 'it'} this time<small>Keep going in order from ${SLOT[slot].label}.</small></button></div>`,
+    () => { $('oOwe').onclick = () => go('owe'); $('oSkip').onclick = () => go('skip'); });
+}
+
+function openPlan() {
+  const list = segs(), st = stagesOf(list);
+  sheet('plan', `<div class="sheet-head"><h2>Full plan</h2><button class="chip-btn" id="close">Close</button></div>
+    <p class="note">${CODES[S.code].name} · level ${S.level} · ${totalMin(list)} min · ${st.length} ${st.length > 1 ? unitOf(st).many : unitOf(st).one}</p>
+    ${st.map(s => `<div class="plhead">${s.label.toUpperCase()} · ${s.min} MIN</div>${list.slice(s.from, s.to).map((g, j) => {
+      const i = s.from + j, e = eff(S.code, g, S.tmp);
+      return `<div class="plrow ${i < S.idx ? 'done' : i === S.idx ? 'cur' : ''}"><span class="dot ${g.k}"></span><span>${i < S.idx ? '✓ ' : ''}${esc(g.name.replace(/^(Round|Hill) \d+ of \d+ · /, ''))} · ${g.min} min${e.inc ? ` · incline ${e.inc}` : ''}</span><span>${e.mph.toFixed(1)}</span></div>`; }).join('')}`).join('')}`);
+}
+
+let LF = null;
+function openLogForm() {
+  const t = todayId();
+  if (!LF) LF = { slot: upNext(), date: t, ans: {} };
+  const tg = (key, opts) => `<div class="opts" style="grid-template-columns:repeat(${opts.length},1fr)">${opts.map(([v, l]) => `<button data-k="${key}" data-v="${v}" aria-pressed="${LF.ans[key] === v}">${l}</button>`).join('')}</div>`;
+  const ready = LF.ans.fin && LF.ans.knee && (LF.ans.fin === 'no' || LF.ans.feel);
+  sheet('log', `<div class="sheet-head"><h2>Log a workout</h2><button class="chip-btn" id="close">Close</button></div>
+    <p class="note">For a session you finished but didn’t log, or did without the app. It counts the same.</p>
+    <div class="wk"><span class="lbl">Which workout?</span><div class="opts">${SLOTS.map(([id, label]) => `<button data-slot="${id}" aria-pressed="${LF.slot === id}">${label}</button>`).join('')}</div></div>
+    <div class="wk"><label class="lbl" for="logDate">Which day?</label><input type="date" class="field" id="logDate" value="${LF.date}" max="${t}"></div>
+    <div class="wk"><span class="lbl">Finished every round?</span>${tg('fin', [['yes', 'Yes'], ['no', 'No']])}</div>
+    ${LF.ans.fin === 'yes' ? `<div class="wk"><span class="lbl">How hard?</span>${tg('feel', [['easy', 'Not hard'], ['hard', 'Hard but done']])}</div>` : ''}
+    <div class="wk"><span class="lbl">Knee?</span>${tg('knee', [['ok', 'Fine'], ['mild', 'Stiff / cramp'], ['red', 'Pain / swelling']])}</div>
+    <button class="chip-btn" id="logSave" ${ready ? '' : 'disabled style="opacity:.4"'}>Save</button>`, sh => {
+    $('close').onclick = () => { LF = null; closeSheet(); };
+    $('logDate').onchange = e => { LF.date = e.target.value || t; };
+    sh.querySelectorAll('[data-slot]').forEach(b => b.onclick = () => { LF.slot = b.dataset.slot; openLogForm(); });
+    sh.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { LF.ans[b.dataset.k] = b.dataset.v; if (b.dataset.k === 'fin' && b.dataset.v === 'no') delete LF.ans.feel; openLogForm(); });
+    $('logSave').onclick = () => {
+      if (!ready) return;
+      const { slot } = LF, date = LF.date > t ? t : LF.date, code = SLOT[slot].code, ans = LF.ans;
+      const save1 = rot => {
+        const e = record(slot, code, LEVELS[code], ans, 0, date, null, rot); saveAll();
+        LF = null; closeSheet(); render();
+        toast(`✓ ${SLOT[slot].label} logged for ${dayLabel(date)}. ${CODES[code].name}: ${OUTCOME[e.r][0].toLowerCase()}, now level ${LEVELS[code]}.`);
+      };
+      const passed = date === t ? passedOver(slot) : [];
+      if (passed.length) openOrder(slot, passed, mode => save1({ passed, mode })); else save1(null);
+    };
+  });
+}
+
+function openMenu() {
+  const active = S && !S.result;
+  const prog = SLOTS.map(([id, label, code]) => `
+    <div class="prow"><div><b>${label} · ${CODES[code].name}</b>
+      <small><span class="lvl">Level ${LEVELS[code]}</span> of ${MAX} · attempt ${attemptNo(code)} · ${summary(code, build(code, LEVELS[code]))}</small>${meter(LEVELS[code], 'meter')}</div>
+      <div class="stepper"><button data-c="${code}" data-d="-1" aria-label="Lower ${CODES[code].name} level">−</button><button data-c="${code}" data-d="1" aria-label="Raise ${CODES[code].name} level">+</button></div></div>`).join('');
+  const hist = sortedHist().slice(-25).reverse().map((h, i) => `
+    <div class="hrow"><div><b>${dayLabel(h.date)} · ${SLOT[h.slot].label}</b>
+      <small>${CODES[h.code].name}, level ${h.level}${h.fin ? ` · ${h.fin === 'yes' ? (h.feel === 'easy' ? 'finished, not hard' : 'finished, hard') : 'didn’t finish'}` : ''}${h.knee && h.knee !== 'ok' ? ` · knee: ${h.knee === 'red' ? 'pain/swelling' : 'stiff'}` : ''}${h.skipMode ? ` · ${h.skipMode === 'owe' ? 'owed' : 'skipped'} ${names(h.skipped)}` : ''}${h.kept ? ` · kept ${h.kept}` : ''}</small></div>
+      <div class="hright">${resultTag(h.r)}${i === 0 && h.prev ? '<button class="chip-btn" id="undo">Undo</button>' : ''}</div></div>`).join('');
+  sheet('menu', `<div class="sheet-head"><h2>Menu</h2><button class="chip-btn" id="close">Close</button></div>
+    ${active ? `<button class="chip-btn" id="change">Change today’s workout</button>` : ''}
+    ${syncCard()}
+    ${soundCard()}
+    <div class="wk"><h3>Your levels</h3><p class="note">Finished and not hard → up a level. Finished but hard → stay until it isn’t. Couldn’t finish → down a level. Use − and + only to fix a mistake.</p>${prog}</div>
+    ${keptCard()}
+    <div class="wk"><h3>History</h3>${hist || '<p class="note">Nothing logged yet.</p>'}<button class="log-btn" id="logPast2">✓ Log a workout I already did</button></div>
+    <div class="row2"><button class="chip-btn" id="rules3">Rules and red flags</button><button class="chip-btn" id="install">Install on iPhone</button></div>`, sh => {
+    sh.querySelectorAll('.stepper button').forEach(b => b.onclick = () => {
+      const c = b.dataset.c; LEVELS[c] = Math.max(1, Math.min(MAX, LEVELS[c] + Number(b.dataset.d))); META.levelsAt[c] = Date.now();
+      saveAll(); if (!S) render(); openMenu();
+    });
+    sh.querySelectorAll('[data-snd]').forEach(b => b.onclick = () => {
+      const k = b.dataset.snd; SND[k] = ['voice', 'early', 'count'].includes(k) ? b.dataset.v === '1' : b.dataset.v; saveSnd();
+      openMenu(); unlockSound(); if (k !== 'early' && k !== 'count') setTimeout(() => cue('change', 'Run, 5.8'), 250);
+    });
+    const on = (id, f) => { const el = $(id); if (el) el.onclick = f; };
+    on('testSnd', () => { unlockSound(); setTimeout(() => cue('change', 'Run, 5.8'), 250); });
+    on('rules3', openRules); on('install', openInstall); on('change', goHome); on('logPast2', () => { LF = null; openLogForm(); });
+    on('undo', () => { const h = undoLast(); render(); openMenu(); if (h) toast(`Removed ${SLOT[h.slot].label} on ${dayLabel(h.date)}. Levels are back to before it.`); });
+    on('lvReset', () => { ADJ = ADJ0(); META.adjAt = Date.now(); saveAll(); render(); openMenu(); toast('Back to the plan’s speeds and inclines.'); });
+    on('syncSetup', openSyncSetup); on('syncNowBtn', () => syncNow());
+  });
+}
+function soundCard() {
+  const row = (key, opts) => `<div class="opts" style="grid-template-columns:repeat(${opts.length},1fr)">${opts.map(([v, l]) =>
+    `<button data-snd="${key}" data-v="${v}" aria-pressed="${String(typeof SND[key] === 'boolean' ? SND[key] === (v === '1') : SND[key] === v)}">${l}</button>`).join('')}</div>`;
+  return `<div class="wk"><h3>Sound and alerts</h3>
+    <span class="lbl">Heads-up before each change</span>${row('early', [['1', '30 s + 10 s'], ['0', '10 s only']])}
+    <span class="lbl">3-2-1 countdown beeps</span>${row('count', [['1', 'On'], ['0', 'Off']])}
+    <span class="lbl">Cue</span>${row('voice', [['1', 'Voice + tone'], ['0', 'Tone only']])}
+    <span class="lbl">Tone volume</span>${row('vol', [['normal', 'Normal'], ['loud', 'Loud'], ['max', 'Max']])}
+    <span class="lbl">Your music during a cue</span>${row('music', [['mix', 'Keep full volume'], ['duck', 'Lower it (test first)']])}
+    <p class="note">Music is never paused on purpose. “Lower it” asks iPhone to soften your music for the cue and bring it back after. Test it with music playing: if your music stops instead, switch back to Keep full volume. Change songs from Control Center so this app stays on screen; if the app goes to the background it can’t make sounds, and it tells you what changed when you come back. Ring switch must be off silent.</p>
+    <button class="chip-btn" id="testSnd">▶ Test the cue</button></div>`;
+}
+function keptCard() {
+  const rows = [['Runs and surges', ADJ.run.run], ['Walk blocks on run days', ADJ.run.walk], ['Leg-day walks', ADJ.legs.walk]].filter(([, o]) => o.mph || o.inc);
+  if (!rows.length) return `<div class="card"><span class="lbl">Kept speed changes</span><span>None yet. Tap ▲ next to speed or incline during a session; finish it with no knee issues and the change carries forward.</span></div>`;
+  return `<div class="card"><span class="lbl">Kept speed changes</span>${rows.map(([n, o]) => `<span><b>${n}:</b> ${fmtOff(o)}</span>`).join('')}<button class="chip-btn" id="lvReset">Reset to plan</button></div>`;
+}
+function openRules() {
+  sheet('rules', `<div class="sheet-head"><h2>Rules</h2><button class="chip-btn" id="close">Close</button></div>
+    <div class="rules">
+      <div><h3>How levels move</h3><ul>
+        <li>After each session the app asks 3 questions: did you finish, how hard was it, and how’s the knee.</li>
+        <li>Finished and not hard anymore → up one level.</li>
+        <li>Finished but hard → same level next time, until it stops feeling hard.</li>
+        <li>Couldn’t finish → back down one level.</li>
+        <li>Knee stiff or cramping → level holds. Knee pain, swelling, buckling or locking → down one level.</li>
+        <li>After 2+ days off, runs get +0.1 mph or leg walks +1 incline for that session.</li></ul></div>
+      <div><h3>Order and missed days</h3><ul>
+        <li>Workouts go in order: Push 1, Pull 1, Legs 1, Push 2, Pull 2, Legs 2.</li>
+        <li>Pick one out of order and the app asks: owe the ones you passed (they come up next) or skip them.</li>
+        <li>Remove an owed workout any time with its ✕ on the home screen.</li></ul></div>
+      <div><h3>Knee checks</h3><ul>
+        <li>Check the knee during the run, 2–6 hours later, and the next morning</li>
+        <li>Never raise speed and incline at the same time</li><li>Hydrate and get electrolytes on run days</li></ul></div>
+      <div class="red"><h3>Stop and get the knee checked</h3><ul>
+        <li>Knee buckles or gives way</li><li>Knee locks or catches</li><li>Swelling that grows or won’t settle</li>
+        <li>Tingling or numbness in the leg</li><li>Sharp pain at one spot in the joint</li></ul></div>
+    </div>`);
+}
+function openInstall() {
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  sheet('install', `<div class="sheet-head"><h2>Install</h2><button class="chip-btn" id="close">Close</button></div>
+    <div class="card">${standalone ? '<b style="color:var(--ok)">✓ Installed. You’re running it as an app.</b>' : '<span>Open this page in <b>Safari</b>, tap <b>Share</b>, then <b>Add to Home Screen</b>. Open it from the new icon: it runs full screen with no address bar, and works offline at the gym.</span>'}</div>`);
+}
+
+// ---------- Google Sheet sync ----------
+// Your Apps Script web app stores everything in your own Google Sheet. The app pulls, merges, and pushes, so any device catches up.
+let SY = Object.assign({ url: '', key: '', last: 0 }, store.get('sync', {}));
+let syncState = SY.url ? 'idle' : 'off', dirty = store.get('dirty', false), syncing = false, syncAgain = false, syncT = 0;
+const canon = v => Array.isArray(v) ? `[${v.map(canon).join(',')}]` : v && typeof v === 'object'
+  ? `{${Object.keys(v).filter(k => v[k] !== undefined).sort().map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',')}}` : JSON.stringify(v);
+const pack = d => {
+  const h = d.hist || [];
+  return { v: 2, levels: { ...LV0(), ...(d.levels || {}) }, adj: normAdj(d.adj), meta: normMeta(d.meta), rot: normRot(d.rot),
+    hist: h.map((e, i) => { if (i >= h.length - 5) return e; const { prev, ...rest } = e; return rest; }) };
+};
+const localData = () => ({ levels: LEVELS, adj: ADJ, hist: HIST, meta: META, rot: ROT });
+function mergeData(a, b) {
+  const am = normMeta(a.meta), bm = normMeta(b.meta), ah = a.hist || [], bh = b.hist || [];
+  const tomb = uniq([...am.tomb, ...bm.tomb]).slice(-300);
+  const byId = new Map();
+  [...bh, ...ah].forEach(h => { const o = byId.get(h.id); byId.set(h.id, o && o.prev && !h.prev ? o : h); });
+  const hist = [...byId.values()].filter(h => !tomb.includes(h.id))
+    .sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : (x.ts || 0) - (y.ts || 0));
+  const levels = {}, levelsAt = {};
+  Object.keys(CODES).forEach(c => {
+    const ta = am.levelsAt[c] || 0, tb = bm.levelsAt[c] || 0, la = (a.levels || {})[c] || 1, lb = (b.levels || {})[c] || 1;
+    let useB = tb > ta;
+    if (ta === tb) { const na = ah.filter(h => h.code === c).length, nb = bh.filter(h => h.code === c).length; useB = nb > na || (nb === na && lb > la); }
+    levels[c] = useB ? lb : la; levelsAt[c] = Math.max(ta, tb);
+  });
+  const adjB = bm.adjAt > am.adjAt || (bm.adjAt === am.adjAt && bh.length > ah.length);
+  const ra = normRot(a.rot), rb = normRot(b.rot);
+  return { levels, adj: normAdj(adjB ? b.adj : a.adj), hist, meta: { levelsAt, adjAt: Math.max(am.adjAt, bm.adjAt), tomb }, rot: rb.at > ra.at ? rb : ra };
+}
+function applyData(d) { LEVELS = { ...LV0(), ...d.levels }; ADJ = normAdj(d.adj); HIST = d.hist; META = normMeta(d.meta); ROT = normRot(d.rot); saveLocal(); }
+function refreshViews() { if (!S || S.result) render(); if (SHEET === 'menu') openMenu(); }
+function markDirty() { dirty = true; store.set('dirty', true); syncSoon(1500); }
+function syncSoon(ms) { clearTimeout(syncT); if (SY.url && SY.key) syncT = setTimeout(syncNow, ms); }
+async function api(method, body) {
+  const u = method === 'GET' ? `${SY.url}${SY.url.includes('?') ? '&' : '?'}key=${encodeURIComponent(SY.key)}&t=${Date.now()}` : SY.url;
+  const r = await fetch(u, method === 'GET' ? { cache: 'no-store', redirect: 'follow' }
+    : { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
+  const j = await r.json();
+  if (!j.ok) throw Object.assign(new Error(j.error || 'error'), { code: j.error });
+  return j;
+}
+async function syncNow() {
+  if (!SY.url || !SY.key) return setSyncState('off');
+  if (syncing) { syncAgain = true; return; }
+  syncing = true; setSyncState('syncing');
+  try {
+    const remote = (await api('GET')).data;
+    const local = localData(), merged = remote ? mergeData(local, remote) : local;
+    if (canon(pack(merged)) !== canon(pack(local))) { applyData(merged); refreshViews(); }
+    if (!remote || canon(pack(merged)) !== canon(pack(remote))) await api('POST', { key: SY.key, data: JSON.parse(JSON.stringify(pack(merged))) });
+    dirty = false; store.set('dirty', false); SY.last = Date.now(); store.set('sync', SY); setSyncState('ok');
+  } catch (e) {
+    setSyncState(e && e.code === 'bad key' ? 'badkey' : navigator.onLine === false ? 'offline' : 'error');
+  }
+  syncing = false;
+  if (syncAgain) { syncAgain = false; syncNow(); }
+}
+addEventListener('online', () => syncSoon(500));
+const SYNC_TXT = {
+  off: ['Saved on this phone · sync not set up', 'Connect your Google Sheet so your data follows you to any device.'],
+  idle: ['☁ Google Sheet connected', ''],
+  syncing: ['☁ Syncing…', 'Syncing with your Google Sheet…'],
+  ok: ['☁ Synced to Google Sheet', 'Your levels and history are saved in your Google Sheet.'],
+  offline: ['☁ Offline · saved on this phone', 'No connection. Workouts are saved here and sync when you’re back online.'],
+  error: ['☁ Sync paused · saved on this phone', 'Couldn’t reach your Google Sheet. Your data is safe here and will sync next time.'],
+  badkey: ['☁ Sync key doesn’t match', 'The sync key doesn’t match the one in your Apps Script. Check it in Sync setup.'],
+};
+const syncLine = () => `<span id="syncLine" class="syncl ${syncState}">${SYNC_TXT[syncState][0]}${dirty && syncState !== 'syncing' && syncState !== 'off' ? ' · changes waiting' : ''}</span>`;
+function setSyncState(s) {
+  syncState = s; const el = $('syncLine'); if (el) el.outerHTML = syncLine();
+  const c = $('syncCard'); if (c) c.outerHTML = syncCard();
+  const b = $('syncNowBtn'); if (b) b.onclick = () => syncNow(); const st = $('syncSetup'); if (st) st.onclick = openSyncSetup;
+}
+function syncCard() {
+  const t = SYNC_TXT[syncState];
+  return `<div class="card" id="syncCard"><span class="lbl">Sync</span><span class="syncl ${syncState}" style="text-align:left;font-size:16px">${t[0]}</span>${t[1] ? `<span>${t[1]}</span>` : ''}
+    ${SY.last ? `<span class="note">Last synced ${new Date(SY.last).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>` : ''}
+    <div class="row2">${SY.url ? '<button class="chip-btn" id="syncNowBtn">Sync now</button>' : ''}<button class="chip-btn" id="syncSetup">${SY.url ? 'Sync setup' : 'Connect Google Sheet'}</button></div></div>`;
+}
+function openSyncSetup() {
+  sheet('sync', `<div class="sheet-head"><h2>Sync setup</h2><button class="chip-btn" id="close">Close</button></div>
+    <div class="wk"><label class="lbl" for="syUrl">Apps Script web app URL</label><input class="field" id="syUrl" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(SY.url)}"></div>
+    <div class="wk"><label class="lbl" for="syKey">Sync key</label><input class="field" id="syKey" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(SY.key)}"></div>
+    <div class="row2"><button class="chip-btn" id="sySave">Save and sync</button>${SY.url ? '<button class="chip-btn" id="syOff">Disconnect</button>' : ''}</div>
+    <p class="note" id="syMsg"></p>
+    <div class="wk"><h3>Bring data from the old app</h3>
+      <p class="note">In the old Knee-Safe Cardio page inside Claude, open Menu → Move to the new app → Copy. Paste the code here.</p>
+      <textarea class="field" id="impBox" placeholder="Paste the code here"></textarea>
+      <button class="chip-btn" id="impGo">Import</button></div>`, () => {
+    $('sySave').onclick = async () => {
+      SY.url = $('syUrl').value.trim(); SY.key = $('syKey').value.trim(); store.set('sync', SY);
+      if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(SY.url)) { $('syMsg').textContent = 'That doesn’t look like an Apps Script web app URL. It starts with https://script.google.com/macros/s/ and ends in /exec.'; return; }
+      $('syMsg').textContent = 'Connecting…'; await syncNow();
+      $('syMsg').textContent = syncState === 'ok' ? '✓ Connected. Your data is in your Google Sheet.' : SYNC_TXT[syncState][1];
+    };
+    const off = $('syOff'); if (off) off.onclick = () => { SY = { url: '', key: '', last: 0 }; store.set('sync', SY); setSyncState('off'); openSyncSetup(); };
+    $('impGo').onclick = () => {
+      try {
+        const raw = $('impBox').value.trim().replace(/\s+/g, '');
+        const data = JSON.parse(decodeURIComponent(escape(atob(raw.replace(/^CARDIO1:/, '')))));
+        if (!data || !Array.isArray(data.hist)) throw 0;
+        const merged = mergeData(localData(), data); applyData(merged); markDirty(); render();
+        toast(`✓ Imported ${data.hist.length} workouts. Levels and history are merged.`); closeSheet();
+      } catch { toast('That code didn’t work. Copy the whole code from the old app and paste it again.'); }
+    };
+  });
+}
+
+let toastT = 0;
+function toast(msg, warn) {
+  const t = $('toast'); t.innerHTML = esc(msg) + (warn ? `<span class="warn">${esc(warn)}</span>` : ''); t.hidden = false;
+  clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, warn ? 6000 : 3500);
+}
+
+// ---------- boot ----------
+render();
+if (SY.url && SY.key) syncSoon(200);
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
