@@ -749,7 +749,7 @@ function renderHome() {
   const lastLine = last ? `Last: ${SLOT[last.slot].label} on ${dayLabel(last.date)}${off ? ` · ${off} day${off > 1 ? 's' : ''} off` : ''}` : 'No workouts logged yet';
   const days = Array.from({ length: 7 }, (_, i) => addDays(ws, i));
   $('app').innerHTML = `
-    <div class="top"><div class="who"><span class="brand">CARDIO COACH</span><b>${dayLabel(t)}</b><span>${lastLine}</span></div><button class="chip-btn" id="menu">Menu</button></div>
+    <div class="top"><div class="who"><b>${dayLabel(t)}</b><span>${lastLine}</span></div><button class="chip-btn" id="menu">Menu</button></div>
     ${ROT.owed.length ? `<div class="banner owe"><span><b>Owed:</b> you passed ${ROT.owed.length > 1 ? 'these' : 'this'} earlier. ${SLOT[ROT.owed[0]].label} is up next.</span>
       <div class="owed-row">${ROT.owed.map(id => `<span class="owed-chip">${SLOT[id].label}<button data-drop="${id}" aria-label="Stop owing ${SLOT[id].label}">✕</button></span>`).join('')}</div></div>` : ''}
     ${off >= 2 ? `<div class="banner good"><b>Rested ${off} days.</b> Today gets +0.1 mph on runs, or +1 incline on a leg-day walk.</div>` : ''}
