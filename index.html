@@ -1121,7 +1121,8 @@ function openSyncSetup() {
     <p class="note" id="syMsg"></p>
     <div class="wk"><h3>Bring data from the old app</h3>
       <p class="note">In the old Knee-Safe Cardio page inside Claude, open Menu → Move to the new app → Copy. Paste the code here.</p>
-      <textarea class="field" id="impBox" placeholder="Paste the code here"></textarea>
+      <textarea class="field" id="impBox" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Paste the code here"></textarea>
+      <button class="chip-btn" id="impPaste">Paste from clipboard</button>
       <button class="chip-btn" id="impGo">Import</button></div>`, () => {
     $('sySave').onclick = async () => {
       SY.url = $('syUrl').value.trim(); SY.key = $('syKey').value.trim(); store.set('sync', SY);
@@ -1130,16 +1131,34 @@ function openSyncSetup() {
       $('syMsg').textContent = syncState === 'ok' ? '✓ Connected. Your data is in your Google Sheet.' : SYNC_TXT[syncState][1];
     };
     const off = $('syOff'); if (off) off.onclick = () => { SY = { url: '', key: '', last: 0 }; store.set('sync', SY); setSyncState('off'); openSyncSetup(); };
+    $('impPaste').onclick = async () => {
+      try { $('impBox').value = await navigator.clipboard.readText(); toast(`Pasted ${$('impBox').value.length} characters. Now tap Import.`); }
+      catch { toast('Couldn’t read the clipboard. Tap inside the box and choose Paste instead.'); }
+    };
     $('impGo').onclick = () => {
+      let step = 'reading the code';
       try {
-        const raw = $('impBox').value.trim().replace(/\s+/g, '');
-        const data = JSON.parse(decodeURIComponent(escape(atob(raw.replace(/^CARDIO1:/, '')))));
-        if (!data || !Array.isArray(data.hist)) throw 0;
+        let raw = $('impBox').value || '';
+        const at = raw.indexOf('CARDIO1:'); if (at >= 0) raw = raw.slice(at + 8);
+        // keep only base64 characters: drops spaces, line breaks and invisible characters added by copy/paste
+        raw = raw.replace(/[^A-Za-z0-9+/=_-]/g, '').replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '');
+        if (raw.length < 20) throw new Error('the box looks empty');
+        while (raw.length % 4) raw += '=';
+        step = 'decoding';
+        const bin = atob(raw), bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const text = new TextDecoder().decode(bytes);
+        step = 'reading the workouts';
+        let data;
+        try { data = JSON.parse(text); } catch { throw new Error(`the code is cut off or changed (${raw.length} characters)`); }
+        if (!data || !Array.isArray(data.hist)) throw new Error('no workouts found in the code');
+        step = 'merging';
         const merged = mergeData(localData(), data); applyData(merged); markDirty(); render();
         toast(`✓ Imported ${data.hist.length} workouts. Levels and history are merged.`); closeSheet();
-      } catch { toast('That code didn’t work. Copy the whole code from the old app and paste it again.'); }
-    };
-  });
+      } catch (e) {
+        toast('That code didn’t work.', `Problem while ${step}: ${(e && e.message) || e}. Send this message to Claude.`);
+      }
+    };  });
 }
 
 let toastT = 0;
