@@ -1069,9 +1069,22 @@ function markDirty() { dirty = true; store.set('dirty', true); syncSoon(1500); }
 function syncSoon(ms) { clearTimeout(syncT); if (SY.url && SY.key) syncT = setTimeout(syncNow, ms); }
 async function api(method, body) {
   const u = method === 'GET' ? `${SY.url}${SY.url.includes('?') ? '&' : '?'}key=${encodeURIComponent(SY.key)}&t=${Date.now()}` : SY.url;
-  const r = await fetch(u, method === 'GET' ? { cache: 'no-store', redirect: 'follow' }
-    : { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
-  const j = await r.json();
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 30000);
+  let r;
+  try {
+    r = await fetch(u, method === 'GET' ? { cache: 'no-store', redirect: 'follow', signal: ctl.signal }
+      : { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), signal: ctl.signal });
+  } catch (e) {
+    clearTimeout(timer);
+    throw Object.assign(new Error(e && e.name === 'AbortError' ? 'Google didn’t answer within 30 seconds' : 'couldn’t reach Google (' + ((e && e.message) || 'network error') + ')'), { code: e && e.name === 'AbortError' ? 'timeout' : 'network' });
+  }
+  clearTimeout(timer);
+  const txt = await r.text();
+  let j;
+  try { j = JSON.parse(txt); } catch {
+    throw Object.assign(new Error(/accounts\.google|Sign in/i.test(txt) ? 'Google asked for a sign-in: the deployment’s “Who has access” must be “Anyone”'
+      : `the URL didn’t answer like the Cardio script (status ${r.status})`), { code: 'notjson' });
+  }
   if (!j.ok) throw Object.assign(new Error(j.error || 'error'), { code: j.error });
   return j;
 }
@@ -1086,6 +1099,7 @@ async function syncNow() {
     if (!remote || canon(pack(merged)) !== canon(pack(remote))) await api('POST', { key: SY.key, data: JSON.parse(JSON.stringify(pack(merged))) });
     dirty = false; store.set('dirty', false); SY.last = Date.now(); store.set('sync', SY); setSyncState('ok');
   } catch (e) {
+    SY.err = (e && e.message) || String(e);
     setSyncState(e && e.code === 'bad key' ? 'badkey' : navigator.onLine === false ? 'offline' : 'error');
   }
   syncing = false;
@@ -1109,7 +1123,7 @@ function setSyncState(s) {
 }
 function syncCard() {
   const t = SYNC_TXT[syncState];
-  return `<div class="card" id="syncCard"><span class="lbl">Sync</span><span class="syncl ${syncState}" style="text-align:left;font-size:16px">${t[0]}</span>${t[1] ? `<span>${t[1]}</span>` : ''}
+  return `<div class="card" id="syncCard"><span class="lbl">Sync</span><span class="syncl ${syncState}" style="text-align:left;font-size:16px">${t[0]}</span>${t[1] ? `<span>${t[1]}</span>` : ''}${(syncState === 'error' || syncState === 'badkey') && SY.err ? `<span class="note">Details: ${esc(SY.err)}</span>` : ''}
     ${SY.last ? `<span class="note">Last synced ${new Date(SY.last).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>` : ''}
     <div class="row2">${SY.url ? '<button class="chip-btn" id="syncNowBtn">Sync now</button>' : ''}<button class="chip-btn" id="syncSetup">${SY.url ? 'Sync setup' : 'Connect Google Sheet'}</button></div></div>`;
 }
@@ -1127,8 +1141,8 @@ function openSyncSetup() {
     $('sySave').onclick = async () => {
       SY.url = $('syUrl').value.trim(); SY.key = $('syKey').value.trim(); store.set('sync', SY);
       if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(SY.url)) { $('syMsg').textContent = 'That doesn’t look like an Apps Script web app URL. It starts with https://script.google.com/macros/s/ and ends in /exec.'; return; }
-      $('syMsg').textContent = 'Connecting…'; await syncNow();
-      $('syMsg').textContent = syncState === 'ok' ? '✓ Connected. Your data is in your Google Sheet.' : SYNC_TXT[syncState][1];
+      $('syMsg').textContent = 'Connecting… the first time can take up to 30 seconds.'; SY.err = ''; await syncNow();
+      $('syMsg').textContent = syncState === 'ok' ? '✓ Connected. Your data is in your Google Sheet.' : `${SYNC_TXT[syncState][1]} Details: ${SY.err || 'none'}.`;
     };
     const off = $('syOff'); if (off) off.onclick = () => { SY = { url: '', key: '', last: 0 }; store.set('sync', SY); setSyncState('off'); openSyncSetup(); };
     $('impPaste').onclick = async () => {
