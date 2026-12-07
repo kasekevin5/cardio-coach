@@ -221,6 +221,12 @@ textarea.field { min-height: 90px; font-family: ui-monospace, monospace; font-si
   .next .big { font-size: 30px; }
   .ctrls button { height: 56px; }
 }
+/* Installed on iPhone: start content below the system blur strip under the clock/battery */
+@media (display-mode: standalone) {
+  .app { padding-top: calc(env(safe-area-inset-top, 0px) + 38px); }
+  .sheet { padding-top: calc(env(safe-area-inset-top, 0px) + 38px); }
+  .toast { top: calc(env(safe-area-inset-top, 0px) + 34px); }
+}
 </style>
 </head>
 <body>
