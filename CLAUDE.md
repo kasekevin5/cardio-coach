@@ -1,0 +1,36 @@
+# Cardio Coach — project brief
+
+Kevin's personal treadmill cardio app and cardio guide. It started as a knee-safe return-to-running plan after a right-knee injury (basketball, Sept 2026), and is now built for three things at once: **protect the knee, build stamina, burn fat.**
+
+## How Kevin works on this
+- He tests every change on a real workout and sends patch notes. Ship small, testable changes.
+- Step-by-step setup instructions go **one step at a time**; wait for him to confirm each step before sending the next.
+- Be a direct coach: say plainly when an idea won't work and offer the better option.
+
+## Hard rules for the app
+- **Never pause his music.** Cues play over music; "lower it" mode may duck briefly and must restore volume.
+- Warn before every treadmill change (30 s heads-up, 10 s chime, 3-2-1) so he never runs through one.
+- Knee check after every session. Pain, swelling, buckling, locking or tingling → level drops and the app tells him to get it checked.
+- Out-of-order or missed workouts: ask each time whether to **owe** or **skip** the ones passed.
+
+## Current design (v2)
+- Home-screen web app (iPhone, full screen, offline) hosted on GitHub Pages from this repo; data syncs to his own Google Sheet through `Code.gs` (Apps Script web app + sync key).
+- Week: 6 × 30-min cardio sessions after lifts — Push 1 (Run Intervals), Pull 1 (Run + Hills), Legs 1 (Hill Walk), Push 2 (Surges), Pull 2 (Long Run), Legs 2 (Power Walk). Sunday rest.
+- Each session type has levels 1–8. Long Run level 8 = 30 min nonstop.
+- **Pre-workout check-in:** body (fresh / normal / tired or sore / getting over sick) → what he wants today (push it / build stamina / lighter version / steady fat burn / easy recovery). Sick → easy walk only. Only push and build-stamina days change levels.
+- **Post-workout questions:** finished? → how hard? → knee? Finished and not hard = level up; finished but hard = stay; didn't finish = down one.
+- 8-bit runner + round tracker; full plan view.
+
+## Roadmap (agreed Dec 2026)
+1. ✅ Pre-workout check-in that adapts the day.
+2. Goal tracks after the 30-min nonstop run, all three:
+   - **Army fitness test 2-mile run** (Army Diver goal) — pace work toward a target time.
+   - **Basketball ready** — repeat sprints and fast recovery; return to basketball planned around end of 2026 / early 2027.
+   - **Longer runs** — build to 45–60 min nonstop and a faster 5K.
+3. Fat-burn focus inside the 30-min slots (steady incline work, weekly minutes tracker). Fat loss is mostly diet; the app supports it, it can't replace it.
+4. Progress view: weekly minutes, level history, streaks.
+
+## Files
+- `index.html` — the whole app. `sw.js` — offline cache (bump `CACHE` on every release). `manifest.webmanifest`, `icon-*.png`.
+- `Code.gs` — Google Sheet backend (History, Levels, hidden `_state` tabs).
+- Old version: "Knee-Safe Cardio" artifact in Claude, with a Menu → "Move to the new app" export code.

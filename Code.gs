@@ -73,13 +73,15 @@ function save_(data) {
 
 const SLOT_NAMES = { push1: 'Push 1', pull1: 'Pull 1', legs1: 'Legs 1', push2: 'Push 2', pull2: 'Pull 2', legs2: 'Legs 2' };
 const CODE_NAMES = { A: 'Run Intervals', B: 'Run + Hills', L1: 'Hill Walk', C: 'Surges', D: 'Long Run', L2: 'Power Walk' };
-const RESULT_NAMES = { clean: 'Level up', grind: 'Repeat level', dnf: 'Level down (didn’t finish)', symptoms: 'Level down (knee)' };
+const BODY_NAMES = { fresh: 'Fresh', normal: 'Normal', tired: 'Tired/sore', sick: 'Recovering from sick' };
+const GOAL_NAMES = { push: 'Push it', level: 'Build stamina', light: 'Lighter version', burn: 'Steady fat burn', easy: 'Easy recovery' };
+const RESULT_NAMES = { clean: 'Level up', grind: 'Repeat level', dnf: 'Level down (didn’t finish)', symptoms: 'Level down (knee)', easy: 'Easy day (level held)' };
 
 function writeHistory_(data) {
   const sh = sheet_('History');
-  const head = ['Date', 'Lift day', 'Cardio', 'Level', 'Finished', 'How hard', 'Knee', 'Result', 'Kept changes', 'Rested days', 'Out of order'];
+  const head = ['Date', 'Lift day', 'Check-in', 'Cardio', 'Level', 'Finished', 'How hard', 'Knee', 'Result', 'Kept changes', 'Rested days', 'Out of order'];
   const rows = data.hist.slice().sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.ts || 0) - (a.ts || 0)).map(h => [
-    h.date, SLOT_NAMES[h.slot] || h.slot, CODE_NAMES[h.code] || h.code, h.level,
+    h.date, SLOT_NAMES[h.slot] || h.slot, [BODY_NAMES[h.body], GOAL_NAMES[h.goal]].filter(Boolean).join(' · '), CODE_NAMES[h.code] || h.code, h.level,
     h.fin === 'yes' ? 'Yes' : h.fin === 'no' ? 'No' : '',
     h.feel === 'easy' ? 'Not hard' : h.feel === 'hard' ? 'Hard' : '',
     h.knee === 'ok' ? 'Fine' : h.knee === 'mild' ? 'Stiff / cramp' : h.knee === 'red' ? 'Pain / swelling' : '',

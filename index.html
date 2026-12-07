@@ -323,7 +323,9 @@ const kk = s => s.k === 'walk' ? 'walk' : 'run';
 
 // ---------- levels: answers decide what happens ----------
 // fin: 'yes' | 'no'   feel: 'easy' | 'hard'   knee: 'ok' | 'mild' | 'red'
-function decide(level, a) {
+const LEVEL_DAYS = ['level', 'push'];
+function decide(level, a, mode) {
+  if (mode && !LEVEL_DAYS.includes(mode)) return a.knee === 'red' ? { r: 'symptoms', lvl: Math.max(1, level - 1), keep: false } : { r: 'easy', lvl: level, keep: false };
   if (a.knee === 'red') return { r: 'symptoms', lvl: Math.max(1, level - 1), keep: false };
   if (a.fin === 'no')   return { r: 'dnf', lvl: Math.max(1, level - 1), keep: false };
   if (a.knee === 'mild') return { r: 'grind', lvl: level, keep: false };
@@ -335,14 +337,15 @@ const OUTCOME = {
   grind:    ['REPEAT', 'meh'],
   dnf:      ['LEVEL DOWN', 'bad'],
   symptoms: ['KNEE · DOWN', 'bad'],
+  easy:     ['EASY DAY', 'ok'],
 };
 function commit(code, tmp) {
   const f = ADJ[famOf(code)];
   ['run', 'walk'].forEach(k => { f[k].mph = r1(f[k].mph + tmp[k].mph); f[k].inc += tmp[k].inc; });
 }
-function record(slot, code, level, ans, bonus, date, tmp, rot) {
+function record(slot, code, level, ans, bonus, date, tmp, rot, ci) {
   const prev = { levels: { ...LEVELS }, adj: JSON.parse(JSON.stringify(ADJ)), rot: normRot(ROT) };
-  const d = decide(level, ans), now = Date.now();
+  const d = decide(level, ans, ci && ci.goal), now = Date.now();
   const kept = d.keep && tmp ? tmpText(code, tmp) : '';
   LEVELS[code] = d.lvl; META.levelsAt[code] = now;
   if (kept) { commit(code, tmp); META.adjAt = now; }
@@ -351,7 +354,7 @@ function record(slot, code, level, ans, bonus, date, tmp, rot) {
   if (rot && rot.mode === 'owe') owed = uniq([...owed, ...rot.passed.filter(id => id !== slot)]);
   ROT = { owed, at: now };
   const e = { id: newId(), ts: now, date, slot, code, level, r: d.r, fin: ans.fin, feel: ans.feel || '', knee: ans.knee, bonus, kept,
-    skipped: rot ? rot.passed : [], skipMode: rot ? rot.mode : '', prev };
+    skipped: rot ? rot.passed : [], skipMode: rot ? rot.mode : '', body: ci ? ci.body : '', goal: ci ? ci.goal : '', prev };
   HIST.push(e);
   return e;
 }
@@ -398,8 +401,39 @@ function tmpText(code, tmp) {
 // ---------- session state ----------
 let S = store.get('session', null);
 if (S && (!SLOT[S.slot] || S.result)) S = null;
+if (S && !S.ci && (S.idx || S.acc || S.startedAt || S.done)) { S.ci = { body: 'normal', goal: 'level' }; S.pc = S.code; S.pl = S.level; }
 const save = () => store.set('session', S);
-const segs = () => build(S.code, S.level);
+// What today's session actually is, after the check-in.
+const EASY_X = list => list.map(g => ({ ...g, mph: 3.4, inc: Math.min(g.inc, 3), name: g.name.replace('Hill walk', 'Easy walk') }));
+const segs = () => { const l = build(S.pc || S.code, S.pl || S.level); return S.ci && S.ci.goal === 'easy' ? EASY_X(l) : l; };
+const BODY = {
+  fresh:  ['Fresh', 'Slept well, feel strong'],
+  normal: ['Normal', 'Nothing special either way'],
+  tired:  ['Tired or sore', 'Short on sleep, heavy legs, sore from lifting'],
+  sick:   ['Getting over being sick', 'Cold, flu, or still not 100%'],
+};
+const GOALS = {
+  push:  ['Push it', 'Today’s level, a little faster. Counts toward leveling up.'],
+  level: ['Build stamina', 'Today’s planned workout. Counts toward leveling up.'],
+  light: ['Lighter version', 'One level easier. Your level stays where it is.'],
+  burn:  ['Steady fat burn', 'Nonstop incline walk, easy on the knee. Your level stays put.'],
+  easy:  ['Easy recovery', 'Gentle walk, low incline. Just keep moving. Your level stays put.'],
+};
+const goalsFor = body => body === 'sick' ? ['easy'] : body === 'tired' ? ['light', 'burn', 'easy'] : body === 'fresh' ? ['push', 'level', 'burn', 'easy'] : ['level', 'burn', 'easy'];
+function planOf(code, level, goal) {
+  if (goal === 'burn') return { pc: 'L1', pl: Math.max(1, LEVELS.L1) };
+  if (goal === 'easy') return { pc: 'L1', pl: 1 };
+  if (goal === 'light') return { pc: code, pl: Math.max(1, level - 1) };
+  return { pc: code, pl: level };
+}
+function applyCheckin(body, goal) {
+  const p = planOf(S.code, S.level, goal);
+  S.ci = { body, goal }; S.pc = p.pc; S.pl = p.pl;
+  S.tmp = goal === 'push' || goal === 'level' ? bonusTmp(S.code) : { run: Z(), walk: Z() };
+  if (goal === 'push') { if (isLegs(S.code)) S.tmp.walk.inc += 1; else S.tmp.run.mph = r1(S.tmp.run.mph + 0.1); }
+  S.idx = 0; S.acc = 0; S.warned = {};
+  save(); render();
+}
 const cur = () => segs()[S.idx];
 const elapsed = () => S.acc + (S.startedAt ? Date.now() - S.startedAt : 0);
 const running = () => !!S.startedAt;
@@ -412,7 +446,7 @@ function chooseSlot(slot) {
 function startSlot(slot, rot) {
   const code = SLOT[slot].code;
   S = { slot, code, level: LEVELS[code], idx: 0, acc: 0, startedAt: null, done: false, warned: {}, tmp: bonusTmp(code),
-    bonus: offNow() >= 2 ? offNow() : 0, rot, ans: {}, q: 0 };
+    bonus: offNow() >= 2 ? offNow() : 0, rot, ans: {}, q: 0, ci: null, cib: null, pc: code, pl: LEVELS[code] };
   G.party = null;
   save(); closeSheet(); render();
 }
@@ -494,7 +528,7 @@ async function wake(on) {
 // ---------- session actions ----------
 const kindWord = s => s.k === 'run' ? 'Run' : s.k === 'surge' ? 'Surge' : 'Walk';
 function sayNext(c, p) {
-  const e = eff(S.code, c, S.tmp), pe = p ? eff(S.code, p, S.tmp) : null;
+  const e = eff(S.pc, c, S.tmp), pe = p ? eff(S.pc, p, S.tmp) : null;
   return `${kindWord(c)}, ${e.mph.toFixed(1)}${!pe || e.inc !== pe.inc ? `, incline ${e.inc}` : ''}`;
 }
 function startPause() {
@@ -529,13 +563,13 @@ function finish() {
   cue('clear', 'Workout complete.');
   save(); render();
 }
-function restart() { const { slot, rot } = S; startSlot(slot, rot); }
+function restart() { const { slot, rot, ci } = S; startSlot(slot, rot); if (ci) applyCheckin(ci.body, ci.goal); }
 function adjust(what, d) {
-  const c = cur(), e = eff(S.code, c, S.tmp), key = kk(c), t = S.tmp[key];
+  const c = cur(), e = eff(S.pc, c, S.tmp), key = kk(c), t = S.tmp[key];
   if (what === 'mph') { if (e.mph + d * 0.1 < 1) return; t.mph = r1(t.mph + d * 0.1); }
   else { if (e.inc + d < 0 || e.inc + d > 15) return; t.inc += d; }
   save();
-  const who = isLegs(S.code) ? 'Walk blocks' : key === 'run' ? 'Runs and surges' : 'Walk blocks';
+  const who = isLegs(S.pc) ? 'Walk blocks' : key === 'run' ? 'Runs and surges' : 'Walk blocks';
   toast(`${who} ${d > 0 ? 'up' : 'down'} for the rest of this session. Finish it with no knee issues to keep it.`,
     t.mph > 0 && t.inc > 0 ? 'Plan rule: don’t raise speed and incline at the same time.' : '');
   render();
@@ -544,7 +578,7 @@ function answer(key, val) {
   S.ans[key] = val;
   S.q = key === 'fin' ? (val === 'yes' ? 1 : 2) : key === 'feel' ? 2 : 3;
   if (S.q === 3) {
-    const e = record(S.slot, S.code, S.level, S.ans, S.bonus, todayId(), S.tmp, S.rot);
+    const e = record(S.slot, S.code, S.level, S.ans, S.bonus, todayId(), S.tmp, S.rot, S.ci);
     saveAll(); S.result = { r: e.r, lvl: LEVELS[S.code], kept: e.kept, id: e.id };
   }
   save(); render();
@@ -719,12 +753,13 @@ const lastDone = slot => HIST.filter(h => h.slot === slot).reduce((a, h) => !a |
 function renderSession() {
   const app = $('app'), x = CODES[S.code], list = segs(), st = stagesOf(list);
   app.className = 'app session';
-  const top = `<div class="top"><div class="who"><b>${SLOT[S.slot].label} · ${x.name}</b><span>Level ${S.level} of ${MAX} · attempt ${attemptNo(S.code)}${S.bonus ? ` · rested ${S.bonus}d` : ''}</span></div><button class="chip-btn" id="menu">Menu</button></div>`;
+  const top = `<div class="top"><div class="who"><b>${SLOT[S.slot].label} · ${x.name}</b><span>${S.ci && !LEVEL_DAYS.includes(S.ci.goal) ? `${GOALS[S.ci.goal][0]} · level ${S.level} on hold` : `Level ${S.level} of ${MAX} · attempt ${attemptNo(S.code)}${S.ci && S.ci.goal === 'push' ? ' · push day' : ''}${S.bonus ? ` · rested ${S.bonus}d` : ''}`}</span></div><button class="chip-btn" id="menu">Menu</button></div>`;
   if (S.result) return renderResult(top);
+  if (!S.ci) return renderCheckin(top);
   if (S.done) return renderQuestions(top, list);
   const c = cur(), n = list[S.idx + 1], si = stageAt(st, S.idx);
-  const ce = eff(S.code, c, S.tmp), ne = n ? eff(S.code, n, S.tmp) : null;
-  const a = ADJ[famOf(S.code)][kk(c)], t = S.tmp[kk(c)];
+  const ce = eff(S.pc, c, S.tmp), ne = n ? eff(S.pc, n, S.tmp) : null;
+  const a = ADJ[famOf(S.pc)][kk(c)], t = S.tmp[kk(c)];
   const o = fmtOff({ mph: r1(a.mph + t.mph), inc: a.inc + t.inc });
   const arrow = n ? (ne.mph > ce.mph ? '▲' : ne.mph < ce.mph ? '▼' : '') : '';
   const incx = n && ne.inc !== ce.inc;
@@ -757,13 +792,32 @@ function renderSession() {
   renderClock(); startGameLoop();
 }
 
+function renderCheckin(top) {
+  let body;
+  if (!S.cib) body = `<span class="qstep">Check-in 1 of 2</span><h1>How’s your body today?</h1>
+    <div class="stack">${Object.entries(BODY).map(([k, [t, d]]) => `<button class="${k === 'sick' ? 'b-meh' : k === 'tired' ? 'b-sec' : 'b-go'}" data-ci="${k}">${t}<small>${d}</small></button>`).join('')}</div>`;
+  else {
+    const opts = goalsFor(S.cib);
+    body = `<span class="qstep">Check-in 2 of 2</span><h1>What do you want out of today?</h1>
+      ${S.cib === 'sick' ? '<p>Still recovering, so today is an easy walk. Push hard while sick and you stay sick longer. If you have a fever, chest congestion, or body aches, skip today and rest.</p>' : ''}
+      <div class="stack">${opts.map((g, i) => { const p = planOf(S.code, S.level, g), l = build(p.pc, p.pl);
+        const sum = g === 'easy' ? `Walk 3.4 · incline ${Math.min(...l.map(x => x.inc))}–${Math.min(3, Math.max(...l.map(x => x.inc)))}` : summary(p.pc, l, g === 'push' || g === 'level' ? bonusTmp(S.code) : null);
+        return `<button class="${i === 0 ? 'b-go' : 'b-sec'}" data-goal="${g}">${GOALS[g][0]}<small>${GOALS[g][1]}</small><small>${sum}</small></button>`; }).join('')}
+        ${S.cib === 'sick' ? '<button class="b-ghost" id="home">Skip today and rest</button>' : ''}</div>
+      <button class="b-ghost" id="ciBack">◀ Back</button>`;
+  }
+  $('app').innerHTML = top + `<div class="center">${body}</div>`;
+  document.querySelectorAll('[data-ci]').forEach(b => b.onclick = () => { S.cib = b.dataset.ci; save(); render(); });
+  document.querySelectorAll('[data-goal]').forEach(b => b.onclick = () => { unlockSound(); applyCheckin(S.cib, b.dataset.goal); });
+  const bk = $('ciBack'); if (bk) bk.onclick = () => { S.cib = null; save(); render(); };
+}
 function renderQuestions(top, list) {
   const st = stagesOf(list), q = S.q || 0, unit = unitOf(st);
   const head = `<div class="game"><canvas id="cv"></canvas><div class="clear" id="clear" hidden></div></div>`;
   const back = q > 0 ? `<button class="b-ghost" id="qback">◀ Back</button>` : '';
   let body;
   if (q === 0) body = `<span class="qstep">Question 1 of 3</span><h1>Did you finish every ${unit.one} as planned?</h1>
-    <p>${totalMin(list)} min · ${st.length} ${st.length > 1 ? unit.many : unit.one} at level ${S.level}.</p>
+    <p>${totalMin(list)} min · ${st.length} ${st.length > 1 ? unit.many : unit.one}${S.ci && !LEVEL_DAYS.includes(S.ci.goal) ? ` · ${GOALS[S.ci.goal][0].toLowerCase()}` : ` at level ${S.level}`}.</p>
     <div class="stack"><button class="b-go" data-ans="fin" data-v="yes">Yes, finished it all<small>No stopping, no slowing below the plan</small></button>
       <button class="b-meh" data-ans="fin" data-v="no">No, I couldn’t finish it<small>Stopped, slowed down, or cut it short</small></button></div>`;
   else if (q === 1) body = `<span class="qstep">Question 2 of 3</span><h1>How hard was it?</h1>
@@ -780,6 +834,7 @@ const RESULT = {
   clean: (r, x) => ['Level up!', `${x.name} moves up to level ${r.lvl}.${r.kept ? ` Your ${r.kept} carries forward.` : ''}`],
   grind: (r, x) => ['Level holds', `${x.name} stays at level ${r.lvl} until it stops feeling hard.${r.kept ? ` Your ${r.kept} carries forward.` : ''}`],
   dnf: (r, x) => ['Back one level', `${x.name} drops to level ${r.lvl} so you can build up to it again. Today’s speed changes were not kept.`],
+  easy: (r, x) => ['Day banked', `Good call listening to your body. ${x.name} stays at level ${r.lvl} for next time.`],
   symptoms: (r, x) => ['Knee first', `${x.name} drops to level ${r.lvl}. Get the knee checked if it buckles, locks, keeps swelling, tingles, or has sharp pain at one spot.`],
 };
 function renderResult(top) {
@@ -832,9 +887,9 @@ function openOrder(slot, passed, go) {
 function openPlan() {
   const list = segs(), st = stagesOf(list);
   sheet('plan', `<div class="sheet-head"><h2>Full plan</h2><button class="chip-btn" id="close">Close</button></div>
-    <p class="note">${CODES[S.code].name} · level ${S.level} · ${totalMin(list)} min · ${st.length} ${st.length > 1 ? unitOf(st).many : unitOf(st).one}</p>
+    <p class="note">${S.ci && !LEVEL_DAYS.includes(S.ci.goal) ? GOALS[S.ci.goal][0] : `${CODES[S.code].name} · level ${S.level}`} · ${totalMin(list)} min · ${st.length} ${st.length > 1 ? unitOf(st).many : unitOf(st).one}</p>
     ${st.map(s => `<div class="plhead">${s.label.toUpperCase()} · ${s.min} MIN</div>${list.slice(s.from, s.to).map((g, j) => {
-      const i = s.from + j, e = eff(S.code, g, S.tmp);
+      const i = s.from + j, e = eff(S.pc, g, S.tmp);
       return `<div class="plrow ${i < S.idx ? 'done' : i === S.idx ? 'cur' : ''}"><span class="dot ${g.k}"></span><span>${i < S.idx ? '✓ ' : ''}${esc(g.name.replace(/^(Round|Hill) \d+ of \d+ · /, ''))} · ${g.min} min${e.inc ? ` · incline ${e.inc}` : ''}</span><span>${e.mph.toFixed(1)}</span></div>`; }).join('')}`).join('')}`);
 }
 
@@ -878,7 +933,7 @@ function openMenu() {
       <div class="stepper"><button data-c="${code}" data-d="-1" aria-label="Lower ${CODES[code].name} level">−</button><button data-c="${code}" data-d="1" aria-label="Raise ${CODES[code].name} level">+</button></div></div>`).join('');
   const hist = sortedHist().slice(-25).reverse().map((h, i) => `
     <div class="hrow"><div><b>${dayLabel(h.date)} · ${SLOT[h.slot].label}</b>
-      <small>${CODES[h.code].name}, level ${h.level}${h.fin ? ` · ${h.fin === 'yes' ? (h.feel === 'easy' ? 'finished, not hard' : 'finished, hard') : 'didn’t finish'}` : ''}${h.knee && h.knee !== 'ok' ? ` · knee: ${h.knee === 'red' ? 'pain/swelling' : 'stiff'}` : ''}${h.skipMode ? ` · ${h.skipMode === 'owe' ? 'owed' : 'skipped'} ${names(h.skipped)}` : ''}${h.kept ? ` · kept ${h.kept}` : ''}</small></div>
+      <small>${h.goal && GOALS[h.goal] ? `${GOALS[h.goal][0]}${h.body && h.body !== 'normal' ? ` (${BODY[h.body][0].toLowerCase()})` : ''} · ` : ''}${CODES[h.code].name}, level ${h.level}${h.fin ? ` · ${h.fin === 'yes' ? (h.feel === 'easy' ? 'finished, not hard' : 'finished, hard') : 'didn’t finish'}` : ''}${h.knee && h.knee !== 'ok' ? ` · knee: ${h.knee === 'red' ? 'pain/swelling' : 'stiff'}` : ''}${h.skipMode ? ` · ${h.skipMode === 'owe' ? 'owed' : 'skipped'} ${names(h.skipped)}` : ''}${h.kept ? ` · kept ${h.kept}` : ''}</small></div>
       <div class="hright">${resultTag(h.r)}${i === 0 && h.prev ? '<button class="chip-btn" id="undo">Undo</button>' : ''}</div></div>`).join('');
   sheet('menu', `<div class="sheet-head"><h2>Menu</h2><button class="chip-btn" id="close">Close</button></div>
     ${active ? `<button class="chip-btn" id="change">Change today’s workout</button>` : ''}
@@ -930,6 +985,7 @@ function openRules() {
         <li>Finished but hard → same level next time, until it stops feeling hard.</li>
         <li>Couldn’t finish → back down one level.</li>
         <li>Knee stiff or cramping → level holds. Knee pain, swelling, buckling or locking → down one level.</li>
+        <li>Before each workout the app asks how your body feels and what you want from today. Easy, fat-burn and lighter days don’t change your level. When you’re getting over being sick, it only offers an easy walk.</li>
         <li>After 2+ days off, runs get +0.1 mph or leg walks +1 incline for that session.</li></ul></div>
       <div><h3>Order and missed days</h3><ul>
         <li>Workouts go in order: Push 1, Pull 1, Legs 1, Push 2, Pull 2, Legs 2.</li>
