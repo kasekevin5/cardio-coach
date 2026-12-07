@@ -5,6 +5,7 @@ Kevin's personal treadmill cardio app and cardio guide. It started as a knee-saf
 ## How Kevin works on this
 - He tests every change on a real workout and sends patch notes. Ship small, testable changes.
 - Step-by-step setup instructions go **one step at a time**; wait for him to confirm each step before sending the next.
+- This is his first app online: give plenty of detail in each step — exactly where to tap, what the screen should look like, and what to do if it looks different. No jargon without a plain explanation.
 - Be a direct coach: say plainly when an idea won't work and offer the better option.
 
 ## Hard rules for the app
