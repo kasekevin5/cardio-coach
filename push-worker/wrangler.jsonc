@@ -1,0 +1,9 @@
+// Cardio Coach alert server: sends the 30 s / 10 s warnings to your iPhone as notifications
+// while you're in another app. Runs free on Cloudflare Workers.
+{
+  "name": "cardio-coach-alerts",
+  "main": "src/index.js",
+  "compatibility_date": "2025-06-01",
+  "durable_objects": { "bindings": [{ "name": "ALERTS", "class_name": "Alerts" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Alerts"] }]
+}

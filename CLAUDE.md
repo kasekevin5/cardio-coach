@@ -22,6 +22,7 @@ Kevin's personal treadmill cardio app and cardio guide. It started as a knee-saf
 - **Post-workout questions:** finished? → how hard? → knee? Finished and not hard = level up; finished but hard = stay; didn't finish = down one.
 - 8-bit runner + round tracker; full plan view.
 - ▲▼ on the workout screen sit on the **Next** card: they change the next step and every later step of that kind (runs/surges or walks), never the step he's on. Kept at the end only if finished with no knee issue.
+- **Alerts in other apps:** `push-worker/` is a free Cloudflare Worker (Durable Object alarms + Web Push, VAPID key made on first use, no secrets). When the app is hidden mid-workout it POSTs the upcoming 30 s / 10 s warnings to `/schedule`; coming back POSTs `/cancel`. `sw.js` shows the banners. Kevin deploys it to his own Cloudflare account with the Deploy button and pastes its URL into Menu → Alerts in other apps.
 - Sound and alert settings save on tap, to the phone and to the synced Sheet data (`snd`, `meta.sndAt`), and stay until he changes them.
 
 ## Roadmap (agreed Dec 2026)
@@ -35,5 +36,6 @@ Kevin's personal treadmill cardio app and cardio guide. It started as a knee-saf
 
 ## Files
 - `index.html` — the whole app. `sw.js` — offline cache (bump `CACHE` on every release). `manifest.webmanifest`, `icon-*.png`.
+- `push-worker/` — alert server (Cloudflare Worker).
 - `Code.gs` — Google Sheet backend (History, Levels, hidden `_state` tabs).
 - Old version: "Knee-Safe Cardio" artifact in Claude, with a Menu → "Move to the new app" export code.

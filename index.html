@@ -639,7 +639,8 @@ function answer(key, val) {
 // ---------- ticking: warnings before every change ----------
 let wasHidden = false;
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { wasHidden = true; return; }
+  if (document.hidden) { wasHidden = true; pushOnHide(); return; }
+  pushOnShow();
   if (S && running()) wake(true);
   tick(); syncSoon(300);
 });
@@ -994,6 +995,7 @@ function openMenu() {
     ${active ? `<button class="chip-btn" id="change">Change today’s workout</button>` : ''}
     ${syncCard()}
     ${soundCard()}
+    ${pushCard()}
     <div class="wk"><h3>Your levels</h3><p class="note">Finished and not hard → up a level. Finished but hard → stay until it isn’t. Couldn’t finish → down a level. Use − and + only to fix a mistake.</p>${prog}</div>
     ${keptCard()}
     <div class="wk"><h3>History</h3>${hist || '<p class="note">Nothing logged yet.</p>'}<button class="log-btn" id="logPast2">✓ Log a workout I already did</button></div>
@@ -1011,7 +1013,7 @@ function openMenu() {
     on('rules3', openRules); on('install', openInstall); on('change', goHome); on('logPast2', () => { LF = null; openLogForm(); });
     on('undo', () => { const h = undoLast(); render(); openMenu(); if (h) toast(`Removed ${SLOT[h.slot].label} on ${dayLabel(h.date)}. Levels are back to before it.`); });
     on('lvReset', () => { ADJ = ADJ0(); META.adjAt = Date.now(); saveAll(); render(); openMenu(); toast('Back to the plan’s speeds and inclines.'); });
-    on('syncSetup', openSyncSetup); on('syncNowBtn', () => syncNow());
+    on('syncSetup', openSyncSetup); on('pushSetup', openPushSetup); on('syncNowBtn', () => syncNow());
   });
 }
 function soundCard() {
@@ -1024,7 +1026,7 @@ function soundCard() {
     <span class="lbl">Cue</span>${row('voice', [['1', 'Voice + tone'], ['0', 'Tone only']])}
     <span class="lbl">Tone volume</span>${row('vol', [['normal', 'Normal'], ['loud', 'Loud'], ['max', 'Max']])}
     <span class="lbl">Your music during a cue</span>${row('music', [['mix', 'Keep full volume'], ['duck', 'Lower it (test first)']])}
-    <p class="note">Music is never paused on purpose. “Lower it” asks iPhone to soften your music for the cue and bring it back after. Test it with music playing: if your music stops instead, switch back to Keep full volume. Change songs from Control Center so this app stays on screen; if the app goes to the background it can’t make sounds, and it tells you what changed when you come back. Ring switch must be off silent.</p>
+    <p class="note">Music is never paused on purpose. “Lower it” asks iPhone to soften your music for the cue and bring it back after. Test it with music playing: if your music stops instead, switch back to Keep full volume. Change songs from Control Center so this app stays on screen; if the app goes to the background it can’t make sounds (turn on Alerts in other apps below to get banners instead), and it tells you what changed when you come back. Ring switch must be off silent.</p>
     <button class="chip-btn" id="testSnd">▶ Test the cue</button></div>`;
 }
 function keptCard() {
@@ -1207,6 +1209,81 @@ function openSyncSetup() {
 }
 
 let toastT = 0;
+// ---------- push alerts while you're in another app ----------
+// iPhone stops this app's timer when you switch apps, so on the way out we hand the upcoming warnings
+// to your alert server (Cloudflare), which pushes each one as a notification at the right second.
+// Coming back cancels the rest; the app takes over again.
+let PUSH = store.get('push', { url: '', sub: null });
+const pushReady = () => !!(PUSH.url && PUSH.sub);
+const canPush = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+function pushPost(path, body) {
+  try { return fetch(PUSH.url + path, { method: 'POST', body: JSON.stringify({ sub: PUSH.sub, ...body }), keepalive: true }); }
+  catch { return Promise.resolve(null); }
+}
+function upcomingAlerts() {
+  const list = segs(), out = [];
+  let at = Date.now() + cur().min * 60000 - elapsed();
+  for (let j = S.idx + 1; j <= list.length; j++) {
+    if (j === list.length) { out.push({ at, title: 'Workout complete', body: 'Open Cardio Coach to answer the knee check and log it.' }); break; }
+    const what = sayNext(list, j);
+    if (SND.early) out.push({ at: at - 30000, title: 'Treadmill change in 30 s', body: what });
+    out.push({ at: at - 10000, title: 'Change in 10 s', body: what });
+    at += list[j].min * 60000;
+  }
+  return out.filter(a => a.at > Date.now() + 1000);
+}
+let pushOut = false;
+function pushOnHide() {
+  if (!pushReady() || !S || !running() || S.done || S.result) return;
+  pushOut = true; pushPost('/schedule', { alerts: upcomingAlerts() });
+}
+function pushOnShow() { if (pushReady() && pushOut) { pushOut = false; pushPost('/cancel', {}); } }
+addEventListener('pagehide', pushOnHide);
+function pushCard() {
+  return `<div class="card"><span class="lbl">Alerts in other apps</span>
+    <span>${pushReady() ? '✓ On. When you switch to your music app during a workout, the 30 s and 10 s warnings show up as banners.' : 'Off. Turn this on to get the 30 s and 10 s warnings as banners while you’re in your music app.'}</span>
+    <div class="row2"><button class="chip-btn" id="pushSetup">${pushReady() ? 'Alert settings' : 'Set up alerts'}</button></div></div>`;
+}
+function openPushSetup() {
+  const inApp = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  sheet('push', `<div class="sheet-head"><h2>Alerts in other apps</h2><button class="chip-btn" id="close">Close</button></div>
+    ${!canPush() || !inApp ? `<p class="note">Open Cardio Coach from its home-screen icon to set this up. Alerts only work in the installed app (iPhone with iOS 16.4 or newer), not in a Safari tab.</p>` : ''}
+    <div class="wk"><label class="lbl" for="puUrl">Alert server address</label><input class="field" id="puUrl" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://cardio-coach-alerts.….workers.dev" value="${esc(PUSH.url)}"></div>
+    <div class="row2"><button class="chip-btn" id="puOn">${pushReady() ? 'Reconnect' : 'Turn on alerts'}</button>${pushReady() ? '<button class="chip-btn" id="puTest">Send a test</button><button class="chip-btn" id="puOff">Turn off</button>' : ''}</div>
+    <p class="note" id="puMsg"></p>
+    <p class="note">Banners can arrive a few seconds late, and they can’t play the voice or the 3-2-1 beeps. The app’s own sounds take over again as soon as you come back to it. Focus modes or Do Not Disturb can hide the banners.</p>`, () => {
+    const msg = t => { $('puMsg').textContent = t; };
+    $('puOn').onclick = async () => {
+      let url = $('puUrl').value.trim().replace(/\/+$/, '');
+      if (url && !/^https?:\/\//.test(url)) url = 'https://' + url;
+      if (!/^https:\/\/[^/]+\.workers\.dev$/.test(url) && !/^https:\/\/[^/]+\.[a-z]+$/.test(url)) return msg('That doesn’t look like the server address. It looks like https://cardio-coach-alerts.yourname.workers.dev');
+      if (!canPush()) return msg('This only works in the installed app. Close this, open Cardio Coach from its home-screen icon, and try again.');
+      let perm;
+      try { perm = await Notification.requestPermission(); } catch { perm = 'denied'; }
+      if (perm !== 'granted') return msg('Notifications are blocked. Open the iPhone Settings app → Notifications → Cardio Coach → turn on Allow Notifications, then come back and tap Turn on alerts again.');
+      msg('Connecting…');
+      try {
+        const r = await fetch(url + '/key', { cache: 'no-store' }), j = await r.json();
+        if (!j.ok || !j.key) throw new Error('the server didn’t send its key');
+        const reg = await navigator.serviceWorker.ready;
+        let sub = await reg.pushManager.getSubscription();
+        if (sub) await sub.unsubscribe();
+        sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64u(j.key) });
+        PUSH = { url, sub: sub.toJSON() }; store.set('push', PUSH);
+        openPushSetup(); $('puMsg').textContent = '✓ Alerts are on. Tap “Send a test”, then switch to your music app.';
+      } catch (e) { msg(`Couldn’t connect: ${(e && e.message) || e}. Check the address and send this message to Claude.`); }
+    };
+    const t = $('puTest'); if (t) t.onclick = async () => {
+      try { const r = await pushPost('/test', {}); if (!r || !r.ok) throw new Error('status ' + (r && r.status)); msg('Sent. Switch to your music app now: a banner should show in about 8 seconds.'); }
+      catch (e) { msg(`The test didn’t send (${(e && e.message) || e}). Send this message to Claude.`); }
+    };
+    const off = $('puOff'); if (off) off.onclick = async () => {
+      try { const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch {}
+      PUSH = { url: PUSH.url, sub: null }; store.set('push', PUSH); openPushSetup(); toast('Alerts are off.');
+    };
+  });
+}
 function toast(msg, warn) {
   const t = $('toast'); t.innerHTML = esc(msg) + (warn ? `<span class="warn">${esc(warn)}</span>` : ''); t.hidden = false;
   clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, warn ? 6000 : 3500);
