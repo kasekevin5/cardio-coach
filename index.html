@@ -1227,8 +1227,9 @@ function upcomingAlerts() {
   for (let j = S.idx + 1; j <= list.length; j++) {
     if (j === list.length) { out.push({ at, title: 'Workout complete', body: 'Open Cardio Coach to answer the knee check and log it.' }); break; }
     const what = sayNext(list, j);
-    if (SND.early) out.push({ at: at - 30000, title: 'Treadmill change in 30 s', body: what });
-    out.push({ at: at - 10000, title: 'Change in 10 s', body: what });
+    // banners took about 5 s to reach Kevin's iPhone in testing, so they're sent 4 s early
+    if (SND.early) out.push({ at: at - 34000, title: 'Treadmill change in 30 s', body: what });
+    out.push({ at: at - 14000, title: 'Change in 10 s', body: what });
     at += list[j].min * 60000;
   }
   return out.filter(a => a.at > Date.now() + 1000);
