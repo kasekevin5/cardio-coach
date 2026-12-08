@@ -35,7 +35,7 @@ Kevin's personal treadmill cardio app and cardio guide. It started as a knee-saf
 4. Progress view: weekly minutes, level history, streaks.
 
 ## Files
-- `index.html` — the whole app. `sw.js` — offline cache (bump `CACHE` on every release). `manifest.webmanifest`, `icon-*.png`.
+- `index.html` — the whole app (`APP_VERSION`, shown at the bottom of the Menu, must match the number in `sw.js` CACHE). `sw.js` — offline cache (bump `CACHE` on every release). `manifest.webmanifest`, `icon-*.png`.
 - `push-worker/` — alert server (Cloudflare Worker).
 - `Code.gs` — Google Sheet backend (History, Levels, hidden `_state` tabs).
 - Old version: "Knee-Safe Cardio" artifact in Claude, with a Menu → "Move to the new app" export code.

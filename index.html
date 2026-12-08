@@ -1014,6 +1014,7 @@ function openLogForm() {
   });
 }
 
+const APP_VERSION = 15; // match the number in sw.js CACHE
 function openMenu() {
   const active = S && !S.result;
   const prog = SLOTS.map(([id, label, code]) => `
@@ -1032,7 +1033,8 @@ function openMenu() {
     <div class="wk"><h3>Your levels</h3><p class="note">Finished and not hard → up a level. Finished but hard → stay until it isn’t. Couldn’t finish → down a level. Use − and + only to fix a mistake.</p>${prog}</div>
     ${keptCard()}
     <div class="wk"><h3>History</h3>${hist || '<p class="note">Nothing logged yet.</p>'}<button class="log-btn" id="logPast2">✓ Log a workout I already did</button></div>
-    <div class="row2"><button class="chip-btn" id="rules3">Rules and red flags</button><button class="chip-btn" id="install">Install on iPhone</button></div>`, sh => {
+    <div class="row2"><button class="chip-btn" id="rules3">Rules and red flags</button><button class="chip-btn" id="install">Install on iPhone</button></div>
+    <p class="note" style="text-align:center">App version ${APP_VERSION}</p>`, sh => {
     sh.querySelectorAll('.stepper button').forEach(b => b.onclick = () => {
       const c = b.dataset.c; LEVELS[c] = Math.max(1, Math.min(MAX, LEVELS[c] + Number(b.dataset.d))); META.levelsAt[c] = Date.now();
       saveAll(); if (!S) render(); openMenu();
