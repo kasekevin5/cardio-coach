@@ -540,8 +540,8 @@ function playTone(kind) {
   return BUF[kind].duration * 1000;
 }
 let relT = 0;
-function cue(kind, text) {
-  const duck = SND.music === 'duck';
+function cue(kind, text, forceDuck) {
+  const duck = forceDuck || SND.music === 'duck';
   if (duck) { clearTimeout(relT); setSession('transient'); }
   const release = () => { if (!duck) return; clearTimeout(relT); relT = setTimeout(() => setSession('ambient'), 350); };
   const ms = playTone(kind);
@@ -1013,7 +1013,7 @@ function openMenu() {
     on('rules3', openRules); on('install', openInstall); on('change', goHome); on('logPast2', () => { LF = null; openLogForm(); });
     on('undo', () => { const h = undoLast(); render(); openMenu(); if (h) toast(`Removed ${SLOT[h.slot].label} on ${dayLabel(h.date)}. Levels are back to before it.`); });
     on('lvReset', () => { ADJ = ADJ0(); META.adjAt = Date.now(); saveAll(); render(); openMenu(); toast('Back to the plan’s speeds and inclines.'); });
-    on('syncSetup', openSyncSetup); on('pushSetup', openPushSetup); on('syncNowBtn', () => syncNow());
+    on('syncSetup', openSyncSetup); on('testDuck', openDuckTest); on('pushSetup', openPushSetup); on('syncNowBtn', () => syncNow());
   });
 }
 function soundCard() {
@@ -1027,7 +1027,7 @@ function soundCard() {
     <span class="lbl">Tone volume</span>${row('vol', [['normal', 'Normal'], ['loud', 'Loud'], ['max', 'Max']])}
     <span class="lbl">Your music during a cue</span>${row('music', [['mix', 'Keep full volume'], ['duck', 'Lower it (test first)']])}
     <p class="note">Music is never paused on purpose. “Lower it” asks iPhone to soften your music for the cue and bring it back after. Test it with music playing: if your music stops instead, switch back to Keep full volume. Change songs from Control Center so this app stays on screen; if the app goes to the background it can’t make sounds (turn on Alerts in other apps below to get banners instead), and it tells you what changed when you come back. Ring switch must be off silent.</p>
-    <button class="chip-btn" id="testSnd">▶ Test the cue</button></div>`;
+    <div class="row2"><button class="chip-btn" id="testSnd">▶ Test the cue</button><button class="chip-btn" id="testDuck">▶ Test “Lower it”</button></div></div>`;
 }
 function keptCard() {
   const rows = [['Runs and surges', ADJ.run.run], ['Walk blocks on run days', ADJ.run.walk], ['Leg-day walks', ADJ.legs.walk]].filter(([, o]) => o.mph || o.inc);
@@ -1283,6 +1283,34 @@ function openPushSetup() {
       try { const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch {}
       PUSH = { url: PUSH.url, sub: null }; store.set('push', PUSH); openPushSetup(); toast('Alerts are off.');
     };
+  });
+}
+// Guided test of "Lower it": plays a real 30 s / 10 s / change sequence in lower-it mode over your music,
+// then asks what your music did and saves the right setting.
+function openDuckTest(phase) {
+  const ans = phase === 'ask';
+  sheet('duck', `<div class="sheet-head"><h2>Test “Lower it”</h2><button class="chip-btn" id="close">Close</button></div>
+    ${ans ? `<div class="wk stack"><h3>What did your music do?</h3>
+      <button class="b-sec" data-duck="dip">Got quieter, then came back<small>Lower it works on your phone. Saves “Lower it”.</small></button>
+      <button class="b-sec" data-duck="stop">Stopped or paused<small>Saves “Keep full volume” so your music never stops.</small></button>
+      <button class="b-sec" data-duck="same">Stayed the same volume<small>Lower it does nothing on your phone. Saves “Keep full volume”.</small></button>
+      <button class="chip-btn" id="duckAgain">Run the test again</button></div>`
+    : `<p class="note">This plays the three warnings you hear before a treadmill change, in “Lower it” mode, about 20 seconds in all.</p>
+      <div class="wk"><p>1. Start your music playing at your normal workout volume.<br>2. Come back here and tap Start test.<br>3. Listen to what your music does during each warning.</p>
+      <button class="b-go" id="duckGo">Start test</button><p class="note" id="duckMsg"></p></div>`}`, () => {
+    const go = $('duckGo');
+    if (go) go.onclick = () => {
+      unlockSound(); go.disabled = true;
+      const steps = [[0, 'early', 'In 30 seconds, Run, 5.8', '30-second heads-up…'], [7000, 'soon', 'Get ready', '10-second chime…'], [13000, 'change', 'Run, 5.8', 'Change cue…']];
+      steps.forEach(([t, k, txt, label]) => setTimeout(() => { if (SHEET === 'duck') { $('duckMsg').textContent = 'Playing: ' + label; cue(k, txt, true); } }, t));
+      setTimeout(() => { if (SHEET === 'duck') openDuckTest('ask'); }, 20000);
+    };
+    document.querySelectorAll('[data-duck]').forEach(b => b.onclick = () => {
+      SND.music = b.dataset.duck === 'dip' ? 'duck' : 'mix'; saveSnd(); closeSheet(); openMenu();
+      toast(b.dataset.duck === 'dip' ? 'Saved: Lower it. Your music dips for each cue.' : 'Saved: Keep full volume. Cues play over your music.',
+        b.dataset.duck === 'stop' ? 'If your music stays paused, press play in Control Center. Tell Claude what happened.' : '');
+    });
+    const again = $('duckAgain'); if (again) again.onclick = () => openDuckTest();
   });
 }
 function toast(msg, warn) {
