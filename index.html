@@ -590,7 +590,13 @@ function cue(kind, text, forceDuck, forceHow) {
   if (duck && how === 'b') bounceAc().then(go); else go();
   buzz(kind === 'change' ? [250, 120, 250, 120, 400] : 120);
 }
-const unlockSound = () => ensureAc();
+// iPhone only lets a page talk after it has spoken once during a tap, so every tap that starts sound
+// also speaks a silent word. Without this the voice cues can stay silent.
+let spoke = false;
+const unlockSound = () => {
+  ensureAc();
+  if (!spoke && window.speechSynthesis) { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); spoke = true; } catch {} }
+};
 const buzz = p => { try { navigator.vibrate && navigator.vibrate(p); } catch {} };
 function flash(kind) { const f = $('flash'); f.className = 'flash' + (kind === 'warn' ? ' warn' : ''); f.hidden = false; clearTimeout(flash.t); flash.t = setTimeout(() => f.hidden = true, kind === 'warn' ? 500 : 1200); }
 
@@ -1014,7 +1020,7 @@ function openLogForm() {
   });
 }
 
-const APP_VERSION = 15; // match the number in sw.js CACHE
+const APP_VERSION = 16; // match the number in sw.js CACHE
 function openMenu() {
   const active = S && !S.result;
   const prog = SLOTS.map(([id, label, code]) => `
