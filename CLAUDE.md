@@ -21,6 +21,8 @@ Kevin's personal treadmill cardio app and cardio guide. It started as a knee-saf
 - **Pre-workout check-in:** body (fresh / normal / tired or sore / getting over sick) → what he wants today (push it / build stamina / lighter version / steady fat burn / easy recovery). Sick → easy walk only. Only push and build-stamina days change levels.
 - **Post-workout questions:** finished? → how hard? → knee? Finished and not hard = level up; finished but hard = stay; didn't finish = down one.
 - 8-bit runner + round tracker; full plan view.
+- ▲▼ on the workout screen sit on the **Next** card: they change the next step and every later step of that kind (runs/surges or walks), never the step he's on. Kept at the end only if finished with no knee issue.
+- Sound and alert settings save on tap, to the phone and to the synced Sheet data (`snd`, `meta.sndAt`), and stay until he changes them.
 
 ## Roadmap (agreed Dec 2026)
 1. ✅ Pre-workout check-in that adapts the day.

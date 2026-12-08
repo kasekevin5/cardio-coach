@@ -121,6 +121,12 @@ button:focus-visible { outline: 3px solid var(--warn); outline-offset: 2px; }
 .next .row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .next .big { font-family: var(--f-num); font-size: 42px; font-weight: 700; color: var(--k); line-height: 1; }
 .next .meta { font-size: 17px; font-weight: 600; }
+.nadj { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; margin-top: 6px; }
+.nadj .lbl { grid-column: 1 / -1; }
+.ngrp { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.ngrp small { font-size: 13px; font-weight: 700; text-align: center; }
+.ngrp button { width: 46px; height: 44px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); font-size: 20px; font-weight: 700; color: var(--fg); }
+.ngrp button:active { background: var(--fg); color: var(--on-accent); }
 .next .meta.incx { font-family: var(--f-num); font-size: 32px; font-weight: 700; color: var(--warn); line-height: 1; }
 .next .in { font-family: var(--f-num); font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .next.soon { border-color: var(--k); background: color-mix(in srgb, var(--k) 14%, transparent); }
@@ -337,7 +343,7 @@ function normAdj(src) {
   if (src) ['run', 'legs'].forEach(f => ['run', 'walk'].forEach(k => { const o = src[f] && src[f][k]; if (o) a[f][k] = { mph: r1(o.mph || 0), inc: o.inc || 0 }; }));
   return a;
 }
-const normMeta = m => ({ levelsAt: { ...((m && m.levelsAt) || {}) }, adjAt: (m && m.adjAt) || 0, tomb: [...((m && m.tomb) || [])] });
+const normMeta = m => ({ levelsAt: { ...((m && m.levelsAt) || {}) }, adjAt: (m && m.adjAt) || 0, sndAt: (m && m.sndAt) || 0, tomb: [...((m && m.tomb) || [])] });
 const normRot = r => ({ owed: [...((r && r.owed) || [])].filter(id => SLOT[id]), at: (r && r.at) || 0 });
 const LV0 = () => Object.fromEntries(Object.keys(CODES).map(c => [c, 1]));
 let LEVELS = { ...LV0(), ...store.get('levels', {}) }, ADJ = normAdj(store.get('adj', null)), HIST = store.get('hist', []),
@@ -422,6 +428,13 @@ const eff = (code, s, tmp) => {
   return { mph: Math.max(1, r1(s.mph + a.mph + t.mph)), inc: Math.max(0, Math.min(15, s.inc + a.inc + t.inc)) };
 };
 const fmtOff = o => [o.mph ? `${o.mph > 0 ? '+' : ''}${o.mph.toFixed(1)} mph` : '', o.inc ? `${o.inc > 0 ? '+' : ''}${o.inc} incline` : ''].filter(Boolean).join(', ');
+// Speed/incline changes made during a session start at the step after the one you're on.
+// S.tmp is the whole session's change (what gets kept); tmpAt(i) is what applies at step i.
+function tmpAt(i) {
+  const t = { run: { ...S.tmp.run }, walk: { ...S.tmp.walk } };
+  (S.tadj || []).forEach(a => { if (a.from > i) { t[a.k].mph = r1(t[a.k].mph - a.mph); t[a.k].inc -= a.inc; } });
+  return t;
+}
 function tmpText(code, tmp) {
   return ['run', 'walk'].map(k => { const f = fmtOff(tmp[k]); return f ? `${f} on ${isLegs(code) ? 'leg-day walks' : k === 'run' ? 'runs' : 'run-day walks'}` : ''; }).filter(Boolean).join(' and ');
 }
@@ -456,7 +469,7 @@ function planOf(code, level, goal) {
 }
 function applyCheckin(body, goal) {
   const p = planOf(S.code, S.level, goal);
-  S.ci = { body, goal }; S.pc = p.pc; S.pl = p.pl;
+  S.ci = { body, goal }; S.pc = p.pc; S.pl = p.pl; S.tadj = [];
   S.tmp = goal === 'push' || goal === 'level' ? bonusTmp(S.code) : { run: Z(), walk: Z() };
   if (goal === 'push') { if (isLegs(S.code)) S.tmp.walk.inc += 1; else S.tmp.run.mph = r1(S.tmp.run.mph + 0.1); }
   S.idx = 0; S.acc = 0; S.warned = {};
@@ -473,7 +486,7 @@ function chooseSlot(slot) {
 }
 function startSlot(slot, rot) {
   const code = SLOT[slot].code;
-  S = { slot, code, level: LEVELS[code], idx: 0, acc: 0, startedAt: null, done: false, warned: {}, tmp: bonusTmp(code),
+  S = { slot, code, level: LEVELS[code], idx: 0, acc: 0, startedAt: null, done: false, warned: {}, tmp: bonusTmp(code), tadj: [],
     bonus: offNow() >= 2 ? offNow() : 0, rot, ans: {}, q: 0, ci: null, cib: null, pc: code, pl: LEVELS[code] };
   G.party = null;
   save(); closeSheet(); render();
@@ -483,8 +496,11 @@ function goHome() { S = null; save(); wake(false); closeSheet(); render(); }
 // ---------- sound ----------
 // Tones go through Web Audio and the page's audio session stays 'ambient' (mixes with other apps), so your music keeps playing.
 // "Lower music" mode switches the session to 'transient' just for the cue, which asks iPhone to duck other audio, then back.
-let SND = Object.assign({ voice: true, vol: 'loud', music: 'mix', early: true, count: true }, store.get('sound', {}));
-const saveSnd = () => store.set('sound', SND);
+const SND0 = () => ({ voice: true, vol: 'loud', music: 'mix', early: true, count: true });
+const normSnd = o => { const d = SND0(), x = o || {}; Object.keys(d).forEach(k => { if (typeof x[k] === typeof d[k]) d[k] = x[k]; }); return d; };
+let SND = normSnd(store.get('sound', {}));
+// Sound settings are saved on this phone and in your Google Sheet, and stay until you change them.
+const saveSnd = () => { store.set('sound', SND); META.sndAt = Date.now(); saveAll(); };
 const setSession = t => { try { if (navigator.audioSession) navigator.audioSession.type = t; } catch {} };
 setSession('ambient');
 const AMP = { normal: 0.5, loud: 0.85, max: 1 };
@@ -555,8 +571,9 @@ async function wake(on) {
 
 // ---------- session actions ----------
 const kindWord = s => s.k === 'run' ? 'Run' : s.k === 'surge' ? 'Surge' : 'Walk';
-function sayNext(c, p) {
-  const e = eff(S.pc, c, S.tmp), pe = p ? eff(S.pc, p, S.tmp) : null;
+function sayNext(list, i, noPrev) {
+  const c = list[i], p = noPrev ? null : list[i - 1];
+  const e = eff(S.pc, c, tmpAt(i)), pe = p ? eff(S.pc, p, tmpAt(i - 1)) : null;
   return `${kindWord(c)}, ${e.mph.toFixed(1)}${!pe || e.inc !== pe.inc ? `, incline ${e.inc}` : ''}`;
 }
 function startPause() {
@@ -572,8 +589,8 @@ function advanceTo(newIdx, over, how) {
   const st = stagesOf(list), ps = stageAt(st, prevIdx), ns = stageAt(st, newIdx);
   if (ns > ps) celebrate(st[ps].label, ps + 1, st.length);
   if (how !== 'manual') {
-    cue('change', sayNext(list[newIdx], list[newIdx - 1])); flash();
-    if (how === 'catchup') toast(`The workout moved on while the app was in the background. Now: ${sayNext(list[newIdx])}.`, 'Use Control Center to change songs so the app stays on screen.');
+    cue('change', sayNext(list, newIdx)); flash();
+    if (how === 'catchup') toast(`The workout moved on while the app was in the background. Now: ${sayNext(list, newIdx, true)}.`, 'Use Control Center to change songs so the app stays on screen.');
   }
   save(); render();
 }
@@ -592,13 +609,20 @@ function finish() {
   save(); render();
 }
 function restart() { const { slot, rot, ci } = S; startSlot(slot, rot); if (ci) applyCheckin(ci.body, ci.goal); }
+// ▲▼ change the NEXT step (and every later step of the same kind). The step you're on stays as it is.
 function adjust(what, d) {
-  const c = cur(), e = eff(S.pc, c, S.tmp), key = kk(c), t = S.tmp[key];
-  if (what === 'mph') { if (e.mph + d * 0.1 < 1) return; t.mph = r1(t.mph + d * 0.1); }
-  else { if (e.inc + d < 0 || e.inc + d > 15) return; t.inc += d; }
+  const list = segs(), i = S.idx + 1, n = list[i]; if (!n) return;
+  const e = eff(S.pc, n, tmpAt(i)), key = kk(n), t = S.tmp[key];
+  const dm = what === 'mph' ? r1(d * 0.1) : 0, di = what === 'mph' ? 0 : d;
+  if (dm && e.mph + dm < 1) return;
+  if (di && (e.inc + di < 0 || e.inc + di > 15)) return;
+  t.mph = r1(t.mph + dm); t.inc += di;
+  S.tadj = S.tadj || [];
+  const a = S.tadj.find(x => x.k === key && x.from === i);
+  if (a) { a.mph = r1(a.mph + dm); a.inc += di; } else S.tadj.push({ k: key, from: i, mph: dm, inc: di });
   save();
-  const who = isLegs(S.pc) ? 'Walk blocks' : key === 'run' ? 'Runs and surges' : 'Walk blocks';
-  toast(`${who} ${d > 0 ? 'up' : 'down'} for the rest of this session. Finish it with no knee issues to keep it.`,
+  const who = isLegs(S.pc) ? 'walks' : key === 'run' ? 'runs and surges' : 'walks';
+  toast(`${what === 'mph' ? 'Speed' : 'Incline'} ${d > 0 ? 'up' : 'down'} from the next step on (all ${who} after this one). Finish with no knee issues to keep it.`,
     t.mph > 0 && t.inc > 0 ? 'Plan rule: don’t raise speed and incline at the same time.' : '');
   render();
 }
@@ -634,8 +658,8 @@ function tick() {
   wasHidden = false;
   const w = S.warned || (S.warned = {}), last = S.idx >= list.length - 1, nx = list[S.idx + 1];
   if (!last) {
-    if (SND.early && left <= 30500 && left > 11000 && !w.e) { w.e = 1; cue('early', `In 30 seconds, ${sayNext(nx, cur())}`); flash('warn'); save(); }
-    if (left <= 10500 && left > 4000 && !w.s) { w.s = 1; cue('soon', SND.early ? '' : `Get ready: ${sayNext(nx, cur())}`); save(); }
+    if (SND.early && left <= 30500 && left > 11000 && !w.e) { w.e = 1; cue('early', `In 30 seconds, ${sayNext(list, S.idx + 1)}`); flash('warn'); save(); }
+    if (left <= 10500 && left > 4000 && !w.s) { w.s = 1; cue('soon', SND.early ? '' : `Get ready: ${sayNext(list, S.idx + 1)}`); save(); }
     if (SND.count) for (const n of [3, 2, 1]) if (left <= n * 1000 && left > (n - 1) * 1000 && !w['c' + n]) { w['c' + n] = 1; playTone('tick'); }
   }
   renderClock();
@@ -786,9 +810,10 @@ function renderSession() {
   if (!S.ci) return renderCheckin(top);
   if (S.done) return renderQuestions(top, list);
   const c = cur(), n = list[S.idx + 1], si = stageAt(st, S.idx);
-  const ce = eff(S.pc, c, S.tmp), ne = n ? eff(S.pc, n, S.tmp) : null;
-  const a = ADJ[famOf(S.pc)][kk(c)], t = S.tmp[kk(c)];
-  const o = fmtOff({ mph: r1(a.mph + t.mph), inc: a.inc + t.inc });
+  const tc = tmpAt(S.idx), tn = n ? tmpAt(S.idx + 1) : null;
+  const ce = eff(S.pc, c, tc), ne = n ? eff(S.pc, n, tn) : null;
+  const offAt = (s, t) => { const a = ADJ[famOf(S.pc)][kk(s)], x = t[kk(s)]; return fmtOff({ mph: r1(a.mph + x.mph), inc: a.inc + x.inc }); };
+  const o = offAt(c, tc), on = n ? offAt(n, tn) : '';
   const arrow = n ? (ne.mph > ce.mph ? '▲' : ne.mph < ce.mph ? '▼' : '') : '';
   const incx = n && ne.inc !== ce.inc;
   const fresh0 = S.idx === 0 && S.acc === 0 && !running();
@@ -797,11 +822,9 @@ function renderSession() {
     <div class="rounds" id="rounds">${st.map((s, i) => `<span class="${i < si ? 'done' : i === si ? 'cur' : ''}"><b style="width:0"></b><em>${i < si ? '✓' : st.length > 8 ? i + 1 : s.label.replace(/^(Round|Hill|Part) /, '')}</em></span>`).join('')}</div>
     <section class="now ${c.k}" aria-live="polite">
       <div class="moderow"><span class="mode">${esc(c.name.replace(/^(Round|Hill) \d+ of \d+ · /, ''))}</span>${o ? `<span class="offb">${o} vs plan</span>` : ''}</div>
-      <div class="speed"><span class="num">${ce.mph.toFixed(1)}</span><small>MPH</small>
-        <div class="adj"><button id="sUp" aria-label="Raise speed 0.1">▲</button><button id="sDn" aria-label="Lower speed 0.1">▼</button></div></div>
+      <div class="speed"><span class="num">${ce.mph.toFixed(1)}</span><small>MPH</small></div>
       <div class="pair">
-        <div class="inc ${ce.inc ? 'on' : ''}"><div class="inc-l"><span class="lbl">Incline</span><span class="num">${ce.inc}</span></div>
-          <div class="adj"><button id="iUp" aria-label="Raise incline 1">▲</button><button id="iDn" aria-label="Lower incline 1">▼</button></div></div>
+        <div class="inc ${ce.inc ? 'on' : ''}"><div class="inc-l"><span class="lbl">Incline</span><span class="num">${ce.inc}</span></div></div>
         <div><span class="lbl">Step left</span><span class="num" id="left">${mmss(c.min * 60000 - elapsed())}</span></div>
       </div>
     </section>
@@ -809,6 +832,10 @@ function renderSession() {
         <div class="row"><span class="lbl">Next · ${esc(n.name.replace(/^(Round|Hill) \d+ of \d+ · /, ''))}</span><span class="in" id="in"></span></div>
         <div class="row"><span class="big">${arrow} ${ne.mph.toFixed(1)} <span style="font-size:22px">MPH</span></span>
           <span class="meta ${incx ? 'incx' : ''}">${incx ? (ne.inc > ce.inc ? '▲ ' : '▼ ') : ''}Incline ${ne.inc}</span></div>
+        ${on ? `<span class="offb">${on} vs plan</span>` : ''}
+        <div class="nadj"><span class="lbl">Change next</span>
+          <span class="ngrp"><button id="sDn" aria-label="Lower next speed 0.1">▼</button><small>Speed</small><button id="sUp" aria-label="Raise next speed 0.1">▲</button></span>
+          <span class="ngrp"><button id="iDn" aria-label="Lower next incline 1">▼</button><small>Incline</small><button id="iUp" aria-label="Raise next incline 1">▲</button></span></div>
       </section>`
     : `<section class="next" id="next"><div class="row"><span class="lbl">Last step</span><span class="in" id="in"></span></div><span class="meta">Then the treadmill’s cool-down.</span></section>`}
     <div class="total"><span id="tot"></span><span>Step ${S.idx + 1} of ${list.length}</span></div>
@@ -917,7 +944,7 @@ function openPlan() {
   sheet('plan', `<div class="sheet-head"><h2>Full plan</h2><button class="chip-btn" id="close">Close</button></div>
     <p class="note">${S.ci && !LEVEL_DAYS.includes(S.ci.goal) ? GOALS[S.ci.goal][0] : `${CODES[S.code].name} · level ${S.level}`} · ${totalMin(list)} min · ${st.length} ${st.length > 1 ? unitOf(st).many : unitOf(st).one}</p>
     ${st.map(s => `<div class="plhead">${s.label.toUpperCase()} · ${s.min} MIN</div>${list.slice(s.from, s.to).map((g, j) => {
-      const i = s.from + j, e = eff(S.pc, g, S.tmp);
+      const i = s.from + j, e = eff(S.pc, g, tmpAt(i));
       return `<div class="plrow ${i < S.idx ? 'done' : i === S.idx ? 'cur' : ''}"><span class="dot ${g.k}"></span><span>${i < S.idx ? '✓ ' : ''}${esc(g.name.replace(/^(Round|Hill) \d+ of \d+ · /, ''))} · ${g.min} min${e.inc ? ` · incline ${e.inc}` : ''}</span><span>${e.mph.toFixed(1)}</span></div>`; }).join('')}`).join('')}`);
 }
 
@@ -977,7 +1004,7 @@ function openMenu() {
     });
     sh.querySelectorAll('[data-snd]').forEach(b => b.onclick = () => {
       const k = b.dataset.snd; SND[k] = ['voice', 'early', 'count'].includes(k) ? b.dataset.v === '1' : b.dataset.v; saveSnd();
-      openMenu(); unlockSound(); if (k !== 'early' && k !== 'count') setTimeout(() => cue('change', 'Run, 5.8'), 250);
+      openMenu(); unlockSound(); toast('Saved. It stays this way until you change it.'); if (k !== 'early' && k !== 'count') setTimeout(() => cue('change', 'Run, 5.8'), 250);
     });
     const on = (id, f) => { const el = $(id); if (el) el.onclick = f; };
     on('testSnd', () => { unlockSound(); setTimeout(() => cue('change', 'Run, 5.8'), 250); });
@@ -991,6 +1018,7 @@ function soundCard() {
   const row = (key, opts) => `<div class="opts" style="grid-template-columns:repeat(${opts.length},1fr)">${opts.map(([v, l]) =>
     `<button data-snd="${key}" data-v="${v}" aria-pressed="${String(typeof SND[key] === 'boolean' ? SND[key] === (v === '1') : SND[key] === v)}">${l}</button>`).join('')}</div>`;
   return `<div class="wk"><h3>Sound and alerts</h3>
+    <p class="note">Your choices save the moment you tap them and stay until you change them.</p>
     <span class="lbl">Heads-up before each change</span>${row('early', [['1', '30 s + 10 s'], ['0', '10 s only']])}
     <span class="lbl">3-2-1 countdown beeps</span>${row('count', [['1', 'On'], ['0', 'Off']])}
     <span class="lbl">Cue</span>${row('voice', [['1', 'Voice + tone'], ['0', 'Tone only']])}
@@ -1001,7 +1029,7 @@ function soundCard() {
 }
 function keptCard() {
   const rows = [['Runs and surges', ADJ.run.run], ['Walk blocks on run days', ADJ.run.walk], ['Leg-day walks', ADJ.legs.walk]].filter(([, o]) => o.mph || o.inc);
-  if (!rows.length) return `<div class="card"><span class="lbl">Kept speed changes</span><span>None yet. Tap ▲ next to speed or incline during a session; finish it with no knee issues and the change carries forward.</span></div>`;
+  if (!rows.length) return `<div class="card"><span class="lbl">Kept speed changes</span><span>None yet. During a session, use ▲▼ under “Change next” to change the next step; finish it with no knee issues and the change carries forward.</span></div>`;
   return `<div class="card"><span class="lbl">Kept speed changes</span>${rows.map(([n, o]) => `<span><b>${n}:</b> ${fmtOff(o)}</span>`).join('')}<button class="chip-btn" id="lvReset">Reset to plan</button></div>`;
 }
 function openRules() {
@@ -1042,9 +1070,10 @@ const canon = v => Array.isArray(v) ? `[${v.map(canon).join(',')}]` : v && typeo
 const pack = d => {
   const h = d.hist || [];
   return { v: 2, levels: { ...LV0(), ...(d.levels || {}) }, adj: normAdj(d.adj), meta: normMeta(d.meta), rot: normRot(d.rot),
+    snd: normSnd(d.snd),
     hist: h.map((e, i) => { if (i >= h.length - 5) return e; const { prev, ...rest } = e; return rest; }) };
 };
-const localData = () => ({ levels: LEVELS, adj: ADJ, hist: HIST, meta: META, rot: ROT });
+const localData = () => ({ levels: LEVELS, adj: ADJ, hist: HIST, meta: META, rot: ROT, snd: SND });
 function mergeData(a, b) {
   const am = normMeta(a.meta), bm = normMeta(b.meta), ah = a.hist || [], bh = b.hist || [];
   const tomb = uniq([...am.tomb, ...bm.tomb]).slice(-300);
@@ -1061,9 +1090,11 @@ function mergeData(a, b) {
   });
   const adjB = bm.adjAt > am.adjAt || (bm.adjAt === am.adjAt && bh.length > ah.length);
   const ra = normRot(a.rot), rb = normRot(b.rot);
-  return { levels, adj: normAdj(adjB ? b.adj : a.adj), hist, meta: { levelsAt, adjAt: Math.max(am.adjAt, bm.adjAt), tomb }, rot: rb.at > ra.at ? rb : ra };
+  const sndB = bm.sndAt > am.sndAt && b.snd;
+  return { levels, adj: normAdj(adjB ? b.adj : a.adj), hist, meta: { levelsAt, adjAt: Math.max(am.adjAt, bm.adjAt), sndAt: Math.max(am.sndAt, bm.sndAt), tomb },
+    rot: rb.at > ra.at ? rb : ra, snd: normSnd(sndB ? b.snd : a.snd) };
 }
-function applyData(d) { LEVELS = { ...LV0(), ...d.levels }; ADJ = normAdj(d.adj); HIST = d.hist; META = normMeta(d.meta); ROT = normRot(d.rot); saveLocal(); }
+function applyData(d) { LEVELS = { ...LV0(), ...d.levels }; ADJ = normAdj(d.adj); HIST = d.hist; META = normMeta(d.meta); ROT = normRot(d.rot); if (d.snd) { SND = normSnd(d.snd); store.set('sound', SND); } saveLocal(); }
 function refreshViews() { if (!S || S.result) render(); if (SHEET === 'menu') openMenu(); }
 function markDirty() { dirty = true; store.set('dirty', true); syncSoon(1500); }
 function syncSoon(ms) { clearTimeout(syncT); if (SY.url && SY.key) syncT = setTimeout(syncNow, ms); }
@@ -1185,6 +1216,7 @@ function toast(msg, warn) {
 render();
 if (SY.url && SY.key) syncSoon(200);
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 </script>
 </body>
 </html>
