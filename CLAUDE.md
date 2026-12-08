@@ -9,7 +9,7 @@ Kevin's personal treadmill cardio app and cardio guide. It started as a knee-saf
 - Be a direct coach: say plainly when an idea won't work and offer the better option.
 
 ## Hard rules for the app
-- **Never pause his music.** Cues play over music; "lower it" mode may duck briefly and must restore volume.
+- **Never pause his music.** Cues play over music at full volume with the audio session kept `ambient`. "Lower it" (ducking) was removed in v17: on his iPhone (iOS 18.7) no method lowered the music and the test paused it. Don't bring it back. Speech only runs when voice is on.
 - Warn before every treadmill change (30 s heads-up, 10 s chime, 3-2-1) so he never runs through one.
 - Knee check after every session. Pain, swelling, buckling, locking or tingling → level drops and the app tells him to get it checked.
 - Out-of-order or missed workouts: ask each time whether to **owe** or **skip** the ones passed.

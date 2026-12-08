@@ -495,10 +495,9 @@ function goHome() { S = null; save(); wake(false); closeSheet(); render(); }
 
 // ---------- sound ----------
 // Tones go through Web Audio and the page's audio session stays 'ambient' (mixes with other apps), so your music keeps playing.
-// "Lower music" mode switches the session to 'transient' just for the cue, which asks iPhone to duck other audio, then back.
-const SND0 = () => ({ voice: true, vol: 'loud', music: 'mix', early: true, count: true, duckHow: 'a' });
+const SND0 = () => ({ voice: true, vol: 'loud', music: 'mix', early: true, count: true });
 const normSnd = o => { const d = SND0(), x = o || {}; Object.keys(d).forEach(k => { if (typeof x[k] === typeof d[k]) d[k] = x[k]; }); return d; };
-let SND = normSnd(store.get('sound', {}));
+let SND = normSnd(store.get('sound', {})); SND.music = 'mix';
 // Sound settings are saved on this phone and in your Google Sheet, and stay until you change them.
 const saveSnd = () => { store.set('sound', SND); META.sndAt = Date.now(); saveAll(); };
 const setSession = t => { try { if (navigator.audioSession) navigator.audioSession.type = t; } catch {} };
@@ -539,55 +538,15 @@ function playTone(kind) {
   src.buffer = BUF[kind]; g.gain.value = AMP[SND.vol] * (kind === 'tick' ? 0.7 : 1); src.connect(g); g.connect(c.destination); src.start();
   return BUF[kind].duration * 1000;
 }
-let relT = 0;
-// "Lower it" can be done three ways; which one iPhone honours varies, so the guided test tries each.
-//  a: switch the page's audio session to 'transient' around the cue
-//  b: same, but restart the sound engine so iPhone picks up the switch (and again to let go)
-//  c: play the cue through a separate audio element while the session is 'transient'
-const bounceAc = () => { const c = ensureAc(); if (!c) return Promise.resolve(); return c.suspend().then(() => c.resume()).catch(() => {}); };
-let WAV = {};
-function wavUrl(kind) {
-  if (WAV[kind]) return WAV[kind];
-  const sr = 44100, pcm = chime(NOTES[kind], sr), n = pcm.length, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
-  const w = (o, str) => { for (let i = 0; i < str.length; i++) v.setUint8(o + i, str.charCodeAt(i)); };
-  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
-  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 32767, true);
-  return WAV[kind] = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
-}
-let cueEl = null;
-function playEl(kind) {
-  try {
-    if (!cueEl) cueEl = new Audio();
-    cueEl.src = wavUrl(kind); cueEl.volume = AMP[SND.vol] * (kind === 'tick' ? 0.7 : 1); cueEl.play().catch(() => {});
-    return NOTES[kind].reduce((a, [, ms, gap]) => a + ms + gap, 0);
-  } catch { return playTone(kind); }
-}
-function cue(kind, text, forceDuck, forceHow) {
-  const duck = !!forceDuck || SND.music === 'duck', how = forceHow || SND.duckHow || 'a';
-  const release = () => {
-    if (!duck) return; clearTimeout(relT);
-    relT = setTimeout(() => {
-      setSession('ambient');
-      if (how === 'b') bounceAc();
-      if (how === 'c' && cueEl) { try { cueEl.pause(); cueEl.removeAttribute('src'); cueEl.load(); } catch {} }
-    }, 350);
-  };
-  const go = () => {
-    const ms = duck && how === 'c' ? playEl(kind) : playTone(kind);
-    if (text && (SND.voice || forceDuck) && window.speechSynthesis) {
-      setTimeout(() => {
-        try {
-          speechSynthesis.cancel();
-          const u = new SpeechSynthesisUtterance(text); u.volume = 1; u.rate = 1.05;
-          u.onend = u.onerror = release; speechSynthesis.speak(u);
-          relT = setTimeout(release, 8000);
-        } catch { release(); }
-      }, ms + 150);
-    } else setTimeout(release, ms + 100);
-  };
-  if (duck) { clearTimeout(relT); setSession('transient'); }
-  if (duck && how === 'b') bounceAc().then(go); else go();
+// Cues always mix over your music at full volume. "Lower it" was removed Dec 2026: on Kevin's iPhone
+// it never lowered the music, and its test paused his music, which breaks the never-pause rule.
+function cue(kind, text) {
+  const ms = playTone(kind);
+  if (text && SND.voice && window.speechSynthesis) {
+    setTimeout(() => {
+      try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.volume = 1; u.rate = 1.05; speechSynthesis.speak(u); } catch {}
+    }, ms + 150);
+  }
   buzz(kind === 'change' ? [250, 120, 250, 120, 400] : 120);
 }
 // iPhone only lets a page talk after it has spoken once during a tap, so every tap that starts sound
@@ -595,7 +554,7 @@ function cue(kind, text, forceDuck, forceHow) {
 let spoke = false;
 const unlockSound = () => {
   ensureAc();
-  if (!spoke && window.speechSynthesis) { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); spoke = true; } catch {} }
+  if (!spoke && SND.voice && window.speechSynthesis) { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); spoke = true; } catch {} }
 };
 const buzz = p => { try { navigator.vibrate && navigator.vibrate(p); } catch {} };
 function flash(kind) { const f = $('flash'); f.className = 'flash' + (kind === 'warn' ? ' warn' : ''); f.hidden = false; clearTimeout(flash.t); flash.t = setTimeout(() => f.hidden = true, kind === 'warn' ? 500 : 1200); }
@@ -1020,7 +979,7 @@ function openLogForm() {
   });
 }
 
-const APP_VERSION = 16; // match the number in sw.js CACHE
+const APP_VERSION = 17; // match the number in sw.js CACHE
 function openMenu() {
   const active = S && !S.result;
   const prog = SLOTS.map(([id, label, code]) => `
@@ -1054,7 +1013,7 @@ function openMenu() {
     on('rules3', openRules); on('install', openInstall); on('change', goHome); on('logPast2', () => { LF = null; openLogForm(); });
     on('undo', () => { const h = undoLast(); render(); openMenu(); if (h) toast(`Removed ${SLOT[h.slot].label} on ${dayLabel(h.date)}. Levels are back to before it.`); });
     on('lvReset', () => { ADJ = ADJ0(); META.adjAt = Date.now(); saveAll(); render(); openMenu(); toast('Back to the plan’s speeds and inclines.'); });
-    on('syncSetup', openSyncSetup); on('testDuck', openDuckTest); on('pushSetup', openPushSetup); on('syncNowBtn', () => syncNow());
+    on('syncSetup', openSyncSetup); on('pushSetup', openPushSetup); on('syncNowBtn', () => syncNow());
   });
 }
 function soundCard() {
@@ -1066,9 +1025,8 @@ function soundCard() {
     <span class="lbl">3-2-1 countdown beeps</span>${row('count', [['1', 'On'], ['0', 'Off']])}
     <span class="lbl">Cue</span>${row('voice', [['1', 'Voice + tone'], ['0', 'Tone only']])}
     <span class="lbl">Tone volume</span>${row('vol', [['normal', 'Normal'], ['loud', 'Loud'], ['max', 'Max']])}
-    <span class="lbl">Your music during a cue</span>${row('music', [['mix', 'Keep full volume'], ['duck', 'Lower it (test first)']])}
-    <p class="note">Music is never paused on purpose. “Lower it” asks iPhone to soften your music for the cue and bring it back after. Test it with music playing: if your music stops instead, switch back to Keep full volume. Change songs from Control Center so this app stays on screen; if the app goes to the background it can’t make sounds (turn on Alerts in other apps below to get banners instead), and it tells you what changed when you come back. Ring switch must be off silent.</p>
-    <div class="row2"><button class="chip-btn" id="testSnd">▶ Test the cue</button><button class="chip-btn" id="testDuck">▶ Test “Lower it”</button></div></div>`;
+    <p class="note">Cues play over your music and never pause it. Change songs from Control Center so this app stays on screen. If you switch to another app, iPhone freezes this one and it can’t play sounds: turn on Alerts in other apps below to get banners instead. Ring switch must be off silent.</p>
+    <button class="chip-btn" id="testSnd">▶ Test the cue</button></div>`;
 }
 function keptCard() {
   const rows = [['Runs and surges', ADJ.run.run], ['Walk blocks on run days', ADJ.run.walk], ['Leg-day walks', ADJ.legs.walk]].filter(([, o]) => o.mph || o.inc);
@@ -1137,7 +1095,7 @@ function mergeData(a, b) {
   return { levels, adj: normAdj(adjB ? b.adj : a.adj), hist, meta: { levelsAt, adjAt: Math.max(am.adjAt, bm.adjAt), sndAt: Math.max(am.sndAt, bm.sndAt), tomb },
     rot: rb.at > ra.at ? rb : ra, snd: normSnd(sndB ? b.snd : a.snd) };
 }
-function applyData(d) { LEVELS = { ...LV0(), ...d.levels }; ADJ = normAdj(d.adj); HIST = d.hist; META = normMeta(d.meta); ROT = normRot(d.rot); if (d.snd) { SND = normSnd(d.snd); store.set('sound', SND); } saveLocal(); }
+function applyData(d) { LEVELS = { ...LV0(), ...d.levels }; ADJ = normAdj(d.adj); HIST = d.hist; META = normMeta(d.meta); ROT = normRot(d.rot); if (d.snd) { SND = normSnd(d.snd); SND.music = 'mix'; store.set('sound', SND); } saveLocal(); }
 function refreshViews() { if (!S || S.result) render(); if (SHEET === 'menu') openMenu(); }
 function markDirty() { dirty = true; store.set('dirty', true); syncSoon(1500); }
 function syncSoon(ms) { clearTimeout(syncT); if (SY.url && SY.key) syncT = setTimeout(syncNow, ms); }
@@ -1324,38 +1282,6 @@ function openPushSetup() {
       try { const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch {}
       PUSH = { url: PUSH.url, sub: null }; store.set('push', PUSH); openPushSetup(); toast('Alerts are off.');
     };
-  });
-}
-// Guided test of "Lower it": tries each way of lowering the music (see cue()), one at a time,
-// over your music, then asks which one worked and saves it.
-function openDuckTest(phase) {
-  const ans = phase === 'ask', sup = !!navigator.audioSession;
-  sheet('duck', `<div class="sheet-head"><h2>Test “Lower it”</h2><button class="chip-btn" id="close">Close</button></div>
-    ${ans ? `<div class="wk stack"><h3>Which test made your music quieter?</h3>
-      ${[['a', 'Test 1'], ['b', 'Test 2'], ['c', 'Test 3']].map(([h, l]) => `<button class="b-sec" data-duck="${h}">${l} got quieter<small>Saves “Lower it” using that method.</small></button>`).join('')}
-      <button class="b-sec" data-duck="none">None of them<small>Saves “Keep full volume”.</small></button>
-      <button class="b-sec" data-duck="stop">My music stopped or paused<small>Saves “Keep full volume” so your music never stops. Tell Claude which test did it.</small></button>
-      <button class="chip-btn" id="duckAgain">Run the tests again</button></div>`
-    : `<p class="note">This tries 3 different ways of lowering your music, one at a time, about 10 seconds apart. Each one plays a chime and says “Test 1”, “Test 2” or “Test 3”.</p>
-      <div class="wk"><p>1. Start your music at your normal workout volume.<br>2. Come back here and tap Start test. Keep this screen open.<br>3. Listen to which test makes your music dip.</p>
-      <button class="b-go" id="duckGo">Start test</button><p class="note" id="duckMsg"></p>
-      <p class="note">Sound info for Claude: audio session ${sup ? 'supported' : 'NOT supported'} · ${/OS (\d+)_(\d+)/.test(navigator.userAgent) ? 'iOS ' + RegExp.$1 + '.' + RegExp.$2 : 'not iOS'}</p></div>`}`, () => {
-    const go = $('duckGo');
-    if (go) go.onclick = () => {
-      unlockSound(); go.disabled = true;
-      [['a', 'Test 1'], ['b', 'Test 2'], ['c', 'Test 3']].forEach(([h, l], i) => setTimeout(() => {
-        if (SHEET !== 'duck') return; $('duckMsg').textContent = `Playing ${l} of 3…`;
-        cue('change', l, true, h);
-      }, i * 10000));
-      setTimeout(() => { if (SHEET === 'duck') openDuckTest('ask'); }, 30000);
-    };
-    document.querySelectorAll('[data-duck]').forEach(b => b.onclick = () => {
-      const d = b.dataset.duck, ok = ['a', 'b', 'c'].includes(d);
-      SND.music = ok ? 'duck' : 'mix'; if (ok) SND.duckHow = d; saveSnd(); closeSheet(); openMenu();
-      toast(ok ? `Saved: Lower it (method ${d.toUpperCase()}). Your music dips for each cue.` : 'Saved: Keep full volume. Cues play over your music.',
-        d === 'stop' ? 'If your music stays paused, press play in Control Center. Tell Claude which test paused it.' : '');
-    });
-    const again = $('duckAgain'); if (again) again.onclick = () => openDuckTest();
   });
 }
 function toast(msg, warn) {
