@@ -379,7 +379,8 @@ function commit(code, tmp) {
 }
 function record(slot, code, level, ans, bonus, date, tmp, rot, ci) {
   const prev = { levels: { ...LEVELS }, adj: JSON.parse(JSON.stringify(ADJ)), rot: normRot(ROT) };
-  const d = decide(level, ans, ci && ci.goal), now = Date.now();
+  let d = decide(level, ans, ci && ci.goal); const now = Date.now();
+  if (ci && ci.warn && d.r === 'dnf') d = { r: 'grind', lvl: level, keep: false };   // tough lifting day: hold, don't drop
   const kept = d.keep && tmp ? tmpText(code, tmp) : '';
   LEVELS[code] = d.lvl; META.levelsAt[code] = now;
   if (kept) { commit(code, tmp); META.adjAt = now; }
@@ -388,7 +389,8 @@ function record(slot, code, level, ans, bonus, date, tmp, rot, ci) {
   if (rot && rot.mode === 'owe') owed = uniq([...owed, ...rot.passed.filter(id => id !== slot)]);
   ROT = { owed, at: now };
   const e = { id: newId(), ts: now, date, slot, code, level, r: d.r, fin: ans.fin, feel: ans.feel || '', knee: ans.knee, bonus, kept,
-    skipped: rot ? rot.passed : [], skipMode: rot ? rot.mode : '', body: ci ? ci.body : '', goal: ci ? ci.goal : '', prev };
+    skipped: rot ? rot.passed : [], skipMode: rot ? rot.mode : '', body: ci ? ci.body : '', goal: ci ? ci.goal : '',
+    lift: ci && ci.lift ? ci.lift : '', when: ci && ci.when ? ci.when : '', warn: !!(ci && ci.warn), prev };
   HIST.push(e);
   return e;
 }
@@ -446,7 +448,7 @@ if (S && !S.ci && (S.idx || S.acc || S.startedAt || S.done)) { S.ci = { body: 'n
 const save = () => store.set('session', S);
 // What today's session actually is, after the check-in.
 const EASY_X = list => list.map(g => ({ ...g, mph: 3.4, inc: Math.min(g.inc, 3), name: g.name.replace('Hill walk', 'Easy walk') }));
-const segs = () => { const l = build(S.pc || S.code, S.pl || S.level); return S.ci && S.ci.goal === 'easy' ? EASY_X(l) : l; };
+const segs = () => { if (S.wu) return WARMUP(); const l = build(S.pc || S.code, S.pl || S.level); return S.ci && S.ci.goal === 'easy' ? EASY_X(l) : l; };
 const BODY = {
   fresh:  ['Fresh', 'Slept well, feel strong'],
   normal: ['Normal', 'Nothing special either way'],
@@ -461,6 +463,24 @@ const GOALS = {
   easy:  ['Easy recovery', 'Gentle walk, low incline. Just keep moving. Your level stays put.'],
 };
 const goalsFor = body => body === 'sick' ? ['easy'] : body === 'tired' ? ['light', 'burn', 'easy'] : body === 'fresh' ? ['push', 'level', 'burn', 'easy'] : ['level', 'burn', 'easy'];
+// ---- Lifting day: what you train today and when the cardio happens ----
+const LIFTS = { push: 'Push', pull: 'Pull', legs: 'Legs', upper: 'Upper body', full: 'Full body', none: 'No lifting today' };
+const LIFT_SUB = { push: 'Chest, shoulders, triceps', pull: 'Back, biceps', legs: 'Quads, hamstrings, glutes, calves', upper: 'Push and pull together', full: 'Upper and lower body', none: 'Cardio-only day' };
+const slotLift = slot => slot.replace(/\d$/, '');
+const RUN_CODES = ['A', 'B', 'C', 'D'];
+// '' = fits today; otherwise the warning shown when picking it
+function clash(lift, code) {
+  if (lift === 'legs' && RUN_CODES.includes(code)) return 'Heavy legs today. Running after leg day is hard on your legs and knee, so this will feel harder than your level. It still counts, and a tough day won’t drop your level.';
+  if (lift === 'full' && ['A', 'C', 'D'].includes(code)) return 'Full-body day. Hard intervals and long runs will feel harder than your level after lifting legs too. It still counts, and a tough day won’t drop your level.';
+  return '';
+}
+const lastCodeDate = code => HIST.filter(h => h.code === code).map(h => h.date).sort().pop() || '';
+function recommendCode(lift, slotCode) {
+  if (!clash(lift, slotCode)) return slotCode;
+  return Object.keys(CODES).filter(c => !clash(lift, c)).sort((a, b) => lastCodeDate(a) < lastCodeDate(b) ? -1 : 1)[0];
+}
+// 8-minute easy warm-up before lifting. Never counts toward levels.
+const WARMUP = () => [W('Warm-up · easy walk', 3, 3.0), W('Warm-up · brisk walk', 3, 3.4, 1), W('Warm-up · build', 2, 3.7, 1)];
 function planOf(code, level, goal) {
   if (goal === 'burn') return { pc: 'L1', pl: Math.max(1, LEVELS.L1) };
   if (goal === 'easy') return { pc: 'L1', pl: 1 };
@@ -468,8 +488,9 @@ function planOf(code, level, goal) {
   return { pc: code, pl: level };
 }
 function applyCheckin(body, goal) {
-  const p = planOf(S.code, S.level, goal);
-  S.ci = { body, goal }; S.pc = p.pc; S.pl = p.pl; S.tadj = [];
+  const p = planOf(S.code, S.level, goal), ck = S.ck || {};
+  const warn = LEVEL_DAYS.includes(goal) || goal === 'light' ? clash(ck.lift, S.code) : '';
+  S.ci = { body, goal, lift: ck.lift || '', when: ck.when || '', warn: !!warn }; S.pc = p.pc; S.pl = p.pl; S.tadj = []; S.wu = false;
   S.tmp = goal === 'push' || goal === 'level' ? bonusTmp(S.code) : { run: Z(), walk: Z() };
   if (goal === 'push') { if (isLegs(S.code)) S.tmp.walk.inc += 1; else S.tmp.run.mph = r1(S.tmp.run.mph + 0.1); }
   S.idx = 0; S.acc = 0; S.warned = {};
@@ -487,7 +508,8 @@ function chooseSlot(slot) {
 function startSlot(slot, rot) {
   const code = SLOT[slot].code;
   S = { slot, code, level: LEVELS[code], idx: 0, acc: 0, startedAt: null, done: false, warned: {}, tmp: bonusTmp(code), tadj: [],
-    bonus: offNow() >= 2 ? offNow() : 0, rot, ans: {}, q: 0, ci: null, cib: null, pc: code, pl: LEVELS[code] };
+    bonus: offNow() >= 2 ? offNow() : 0, rot, ans: {}, q: 0, ci: null, cib: null, pc: code, pl: LEVELS[code],
+    ck: { lift: slotLift(slot) }, cks: 'body', wu: false };
   G.party = null;
   save(); closeSheet(); render();
 }
@@ -600,13 +622,28 @@ function goBack() {
   save(); render();
 }
 function finish() {
+  if (S.wu) {
+    S.startedAt = null; S.acc = 0; wake(false); cue('clear', 'Warm-up done.');
+    if (S.both) { const { slot, rot, ck } = S; startSlot(slot, rot); S.ck = { ...ck, when: 'after' }; S.cks = 'lifting'; save(); render(); }
+    else { S.wuDone = true; S.done = true; save(); render(); }
+    return;
+  }
   const st = stagesOf(segs());
   S.done = true; S.startedAt = null; S.idx = segs().length - 1; S.acc = 0; S.q = 0; S.ans = {}; wake(false);
   celebrate('WORKOUT', st.length, st.length, true);
   cue('clear', 'Workout complete.');
   save(); render();
 }
-function restart() { const { slot, rot, ci } = S; startSlot(slot, rot); if (ci) applyCheckin(ci.body, ci.goal); }
+function restart() {
+  const { slot, rot, ci, ck, code, wu } = S; startSlot(slot, rot);
+  if (wu) { S.ck = ck; startWarmup(!!(ck && ck.when === 'both')); return; }
+  if (ci) { S.ck = ck; S.code = code; S.level = LEVELS[code]; applyCheckin(ci.body, ci.goal); }
+}
+function startWarmup(both) {
+  S.wu = true; S.both = both; S.ci = { body: (S.ck && S.ck.body) || 'normal', goal: 'warmup' }; S.pc = 'L1'; S.pl = 1;
+  S.tmp = { run: Z(), walk: Z() }; S.tadj = []; S.idx = 0; S.acc = 0; S.warned = {}; S.done = false;
+  save(); render();
+}
 // ▲▼ change the NEXT step (and every later step of the same kind). The step you're on stays as it is.
 function adjust(what, d) {
   const list = segs(), i = S.idx + 1, n = list[i]; if (!n) return;
@@ -804,9 +841,14 @@ const lastDone = slot => HIST.filter(h => h.slot === slot).reduce((a, h) => !a |
 function renderSession() {
   const app = $('app'), x = CODES[S.code], list = segs(), st = stagesOf(list);
   app.className = 'app session';
-  const top = `<div class="top"><div class="who"><b>${SLOT[S.slot].label} · ${x.name}</b><span>${S.ci && !LEVEL_DAYS.includes(S.ci.goal) ? `${GOALS[S.ci.goal][0]} · level ${S.level} on hold` : `Level ${S.level} of ${MAX} · attempt ${attemptNo(S.code)}${S.ci && S.ci.goal === 'push' ? ' · push day' : ''}${S.bonus ? ` · rested ${S.bonus}d` : ''}`}</span></div><button class="chip-btn" id="menu">Menu</button></div>`;
+  const top = S.wu ? `<div class="top"><div class="who"><b>Warm-up · 8 min</b><span>Before ${LIFTS[(S.ck && S.ck.lift) || 'push']} · doesn’t count toward levels</span></div><button class="chip-btn" id="menu">Menu</button></div>`
+    : `<div class="top"><div class="who"><b>${SLOT[S.slot].label} · ${x.name}${S.ci && S.ci.lift && S.ci.lift !== 'none' ? ` <span style="color:var(--muted);font-weight:600">· ${S.ci.when === 'before' ? 'before' : 'after'} ${LIFTS[S.ci.lift].toLowerCase()}</span>` : ''}</b><span>${S.ci && !LEVEL_DAYS.includes(S.ci.goal) ? `${GOALS[S.ci.goal][0]} · level ${S.level} on hold` : `Level ${S.level} of ${MAX} · attempt ${attemptNo(S.code)}${S.ci && S.ci.goal === 'push' ? ' · push day' : ''}${S.bonus ? ` · rested ${S.bonus}d` : ''}`}</span></div><button class="chip-btn" id="menu">Menu</button></div>`;
   if (S.result) return renderResult(top);
   if (!S.ci) return renderCheckin(top);
+  if (S.wu && S.wuDone) {
+    app.innerHTML = top + `<div class="center"><span class="qstep">Warm-up done</span><h1>Have a good lift.</h1><p>Warm-ups don’t count toward your levels. Your ${SLOT[S.slot].label} cardio is still waiting for after your lift or another day.</p>
+      <div class="stack"><button class="b-go" id="home">Done</button></div></div>`; return;
+  }
   if (S.done) return renderQuestions(top, list);
   const c = cur(), n = list[S.idx + 1], si = stageAt(st, S.idx);
   const tc = tmpAt(S.idx), tn = n ? tmpAt(S.idx + 1) : null;
@@ -847,23 +889,80 @@ function renderSession() {
 }
 
 function renderCheckin(top) {
+  if (!S.cks) { S.ck = { lift: slotLift(S.slot), body: S.cib || undefined }; S.cks = S.cib ? 'lift' : 'body'; }
+  const ck = S.ck || (S.ck = { lift: slotLift(S.slot) }), step = S.cks;
+  const go = (next, patch) => { Object.assign(ck, patch || {}); S.cks = next; save(); render(); };
+  const back = prev => `<button class="b-ghost" id="ciBack" data-prev="${prev}">◀ Back</button>`;
+  const slotCode = SLOT[S.slot].code;
   let body;
-  if (!S.cib) body = `<span class="qstep">Check-in 1 of 2</span><h1>How’s your body today?</h1>
+  if (step === 'body') body = `<span class="qstep">Check-in</span><h1>How’s your body today?</h1>
     <div class="stack">${Object.entries(BODY).map(([k, [t, d]]) => `<button class="${k === 'sick' ? 'b-meh' : k === 'tired' ? 'b-sec' : 'b-go'}" data-ci="${k}">${t}<small>${d}</small></button>`).join('')}</div>`;
-  else {
-    const opts = goalsFor(S.cib);
-    body = `<span class="qstep">Check-in 2 of 2</span><h1>What do you want out of today?</h1>
-      ${S.cib === 'sick' ? '<p>Still recovering, so today is an easy walk. Push hard while sick and you stay sick longer. If you have a fever, chest congestion, or body aches, skip today and rest.</p>' : ''}
-      <div class="stack">${opts.map((g, i) => { const p = planOf(S.code, S.level, g), l = build(p.pc, p.pl);
-        const sum = g === 'easy' ? `Walk 3.4 · incline ${Math.min(...l.map(x => x.inc))}–${Math.min(3, Math.max(...l.map(x => x.inc)))}` : summary(p.pc, l, g === 'push' || g === 'level' ? bonusTmp(S.code) : null);
-        return `<button class="${i === 0 ? 'b-go' : 'b-sec'}" data-goal="${g}">${GOALS[g][0]}<small>${GOALS[g][1]}</small><small>${sum}</small></button>`; }).join('')}
-        ${S.cib === 'sick' ? '<button class="b-ghost" id="home">Skip today and rest</button>' : ''}</div>
-      <button class="b-ghost" id="ciBack">◀ Back</button>`;
+  else if (step === 'lift') body = `<span class="qstep">Check-in</span><h1>What are you training today?</h1>
+    <div class="stack">${Object.keys(LIFTS).map(k => `<button class="${k === slotLift(S.slot) ? 'b-go' : 'b-sec'}" data-lift="${k}">${LIFTS[k]}${k === slotLift(S.slot) ? ' · your plan' : ''}<small>${LIFT_SUB[k]}</small></button>`).join('')}</div>${back('body')}`;
+  else if (step === 'when') body = `<span class="qstep">Check-in</span><h1>When is your cardio?</h1>
+    <div class="stack">
+      <button class="b-go" data-when="after">After lifting<small>The main workout. Best for progress.</small></button>
+      <button class="b-sec" data-when="before">Before lifting<small>Keep it easy so your lift doesn’t suffer.</small></button>
+      <button class="b-sec" data-when="both">Both<small>8-min warm-up now, main cardio after you lift.</small></button>
+    </div>${back('lift')}`;
+  else if (step === 'before') {
+    const hard = ck.lift === 'legs' || ck.lift === 'full';
+    body = `<span class="qstep">Before lifting</span><h1>Keep it easy before ${LIFTS[ck.lift].toLowerCase()}.</h1>
+      <p>Hard cardio first tires the muscles you’re about to train${hard ? ', and your legs are on the menu today' : ''}.</p>
+      <div class="stack">
+        <button class="b-go" id="wuGo">8-min warm-up<small>Easy to brisk walk. Doesn’t count toward levels.</small></button>
+        ${hard ? '' : `<button class="b-sec" data-goal="light">Short, lighter session<small>${CODES[slotCode].name}, one level easier. Your level stays put.</small></button>`}
+        <button class="b-meh" id="fullAnyway">Full workout anyway<small>Counts as usual, but your lift will likely suffer.</small></button>
+      </div>${back('when')}`;
+  }
+  else if (step === 'lifting') body = `<span class="qstep">Warm-up done</span><h1>Go lift. Your main cardio is ready when you are.</h1>
+    <p>Close the app if you like; this screen waits for you.</p>
+    <div class="stack"><button class="b-go" id="liftDone">I’m done lifting · start main cardio</button><button class="b-ghost" id="home">Skip the main cardio today</button></div>`;
+  else if (step === 'goal') {
+    const opts = goalsFor(ck.body);
+    body = `<span class="qstep">Check-in</span><h1>What do you want out of today?</h1>
+      ${ck.body === 'sick' ? '<p>Still recovering, so today is an easy walk. Push hard while sick and you stay sick longer. If you have a fever, chest congestion, or body aches, skip today and rest.</p>' : ''}
+      <div class="stack">${opts.map((g, i) => `<button class="${i === 0 ? 'b-go' : 'b-sec'}" data-goal="${g}">${GOALS[g][0]}<small>${GOALS[g][1]}</small></button>`).join('')}
+        ${ck.body === 'sick' ? '<button class="b-ghost" id="home">Skip today and rest</button>' : ''}</div>
+      ${back(ck.lift === 'none' ? 'lift' : 'when')}`;
+  }
+  else if (step === 'pick') {
+    const rec = recommendCode(ck.lift, slotCode), g = ck.goal;
+    const card = (code, primary) => { const p = planOf(code, LEVELS[code], g), w = clash(ck.lift, code);
+      return `<button class="${primary ? 'b-go' : w ? 'b-meh' : 'b-sec'}" data-code="${code}">${CODES[code].name}${code === slotCode ? ' · your plan' : ''}${primary ? ' · recommended' : ''}
+        <small>Level ${LEVELS[code]} · ${summary(p.pc, build(p.pc, p.pl), g === 'light' ? null : bonusTmp(code)).replace(/<[^>]+>/g, '')}</small>${w ? `<small>⚠ ${w.split('.')[0]}.</small>` : ''}</button>`; };
+    body = `<span class="qstep">Today’s workout</span><h1>${rec === slotCode ? 'Your planned workout fits today.' : `${CODES[slotCode].name} doesn’t fit ${LIFTS[ck.lift].toLowerCase()} day.`}</h1>
+      ${rec !== slotCode ? `<p>Recommended instead: ${CODES[rec].name}. Your ${CODES[slotCode].name} level is saved for a better day.</p>` : ''}
+      <div class="stack">${card(rec, true)}
+        <span class="lbl" style="margin-top:6px">Or choose another</span>
+        ${Object.keys(CODES).filter(c => c !== rec).map(c => card(c, false)).join('')}</div>${back('goal')}`;
   }
   $('app').innerHTML = top + `<div class="center">${body}</div>`;
-  document.querySelectorAll('[data-ci]').forEach(b => b.onclick = () => { S.cib = b.dataset.ci; save(); render(); });
-  document.querySelectorAll('[data-goal]').forEach(b => b.onclick = () => { unlockSound(); applyCheckin(S.cib, b.dataset.goal); });
-  const bk = $('ciBack'); if (bk) bk.onclick = () => { S.cib = null; save(); render(); };
+  const on = (id, f) => { const el = $(id); if (el) el.onclick = f; };
+  document.querySelectorAll('[data-ci]').forEach(b => b.onclick = () => go('lift', { body: b.dataset.ci }));
+  document.querySelectorAll('[data-lift]').forEach(b => b.onclick = () => go(b.dataset.lift === 'none' ? 'goal' : 'when', { lift: b.dataset.lift, when: b.dataset.lift === 'none' ? 'only' : undefined }));
+  document.querySelectorAll('[data-when]').forEach(b => b.onclick = () => {
+    const w = b.dataset.when; ck.when = w;
+    if (w === 'after') go('goal');
+    else if (w === 'before') go('before');
+    else { unlockSound(); startWarmup(true); }
+  });
+  on('wuGo', () => { unlockSound(); startWarmup(false); });
+  on('fullAnyway', () => go('goal'));
+  on('liftDone', () => go('goal', { when: 'after' }));
+  on('home', goHome);
+  on('ciBack', () => go($('ciBack').dataset.prev));
+  document.querySelectorAll('[data-goal]').forEach(b => b.onclick = () => {
+    const g = b.dataset.goal; ck.goal = g;
+    if (g === 'burn' || g === 'easy') { unlockSound(); applyCheckin(ck.body, g); return; }
+    if (S.cks === 'before') { unlockSound(); applyCheckin(ck.body, g); return; }   // short lighter session before lifting
+    go('pick');
+  });
+  document.querySelectorAll('[data-code]').forEach(b => b.onclick = () => {
+    const code = b.dataset.code, w = clash(ck.lift, code);
+    const startIt = () => { unlockSound(); S.code = code; S.level = LEVELS[code]; applyCheckin(ck.body, ck.goal); if (w) toast('Heads up', w); };
+    startIt();
+  });
 }
 function renderQuestions(top, list) {
   const st = stagesOf(list), q = S.q || 0, unit = unitOf(st);
@@ -979,7 +1078,7 @@ function openLogForm() {
   });
 }
 
-const APP_VERSION = 17; // match the number in sw.js CACHE
+const APP_VERSION = 18; // match the number in sw.js CACHE
 function openMenu() {
   const active = S && !S.result;
   const prog = SLOTS.map(([id, label, code]) => `
@@ -988,7 +1087,7 @@ function openMenu() {
       <div class="stepper"><button data-c="${code}" data-d="-1" aria-label="Lower ${CODES[code].name} level">−</button><button data-c="${code}" data-d="1" aria-label="Raise ${CODES[code].name} level">+</button></div></div>`).join('');
   const hist = sortedHist().slice(-25).reverse().map((h, i) => `
     <div class="hrow"><div><b>${dayLabel(h.date)} · ${SLOT[h.slot].label}</b>
-      <small>${h.goal && GOALS[h.goal] ? `${GOALS[h.goal][0]}${h.body && h.body !== 'normal' ? ` (${BODY[h.body][0].toLowerCase()})` : ''} · ` : ''}${CODES[h.code].name}, level ${h.level}${h.fin ? ` · ${h.fin === 'yes' ? (h.feel === 'easy' ? 'finished, not hard' : 'finished, hard') : 'didn’t finish'}` : ''}${h.knee && h.knee !== 'ok' ? ` · knee: ${h.knee === 'red' ? 'pain/swelling' : 'stiff'}` : ''}${h.skipMode ? ` · ${h.skipMode === 'owe' ? 'owed' : 'skipped'} ${names(h.skipped)}` : ''}${h.kept ? ` · kept ${h.kept}` : ''}</small></div>
+      <small>${h.lift && LIFTS[h.lift] ? `${h.lift === 'none' ? 'Cardio only' : `After ${LIFTS[h.lift].toLowerCase()}`}${h.warn ? ' ⚠' : ''} · ` : ''}${h.goal && GOALS[h.goal] ? `${GOALS[h.goal][0]}${h.body && h.body !== 'normal' ? ` (${BODY[h.body][0].toLowerCase()})` : ''} · ` : ''}${CODES[h.code].name}, level ${h.level}${h.fin ? ` · ${h.fin === 'yes' ? (h.feel === 'easy' ? 'finished, not hard' : 'finished, hard') : 'didn’t finish'}` : ''}${h.knee && h.knee !== 'ok' ? ` · knee: ${h.knee === 'red' ? 'pain/swelling' : 'stiff'}` : ''}${h.skipMode ? ` · ${h.skipMode === 'owe' ? 'owed' : 'skipped'} ${names(h.skipped)}` : ''}${h.kept ? ` · kept ${h.kept}` : ''}</small></div>
       <div class="hright">${resultTag(h.r)}${i === 0 && h.prev ? '<button class="chip-btn" id="undo">Undo</button>' : ''}</div></div>`).join('');
   sheet('menu', `<div class="sheet-head"><h2>Menu</h2><button class="chip-btn" id="close">Close</button></div>
     ${active ? `<button class="chip-btn" id="change">Change today’s workout</button>` : ''}
@@ -1043,6 +1142,7 @@ function openRules() {
         <li>Couldn’t finish → back down one level.</li>
         <li>Knee stiff or cramping → level holds. Knee pain, swelling, buckling or locking → down one level.</li>
         <li>Before each workout the app asks how your body feels and what you want from today. Easy, fat-burn and lighter days don’t change your level. When you’re getting over being sick, it only offers an easy walk.</li>
+        <li>The check-in also asks what you’re lifting today and when your cardio is. Before lifting: an easy 8-min warm-up that doesn’t count toward levels. After leg day or full-body day, the app recommends walking workouts; you can still pick a run, with a warning, and a tough day then won’t drop your level.</li>
         <li>After 2+ days off, runs get +0.1 mph or leg walks +1 incline for that session.</li></ul></div>
       <div><h3>Order and missed days</h3><ul>
         <li>Workouts go in order: Push 1, Pull 1, Legs 1, Push 2, Pull 2, Legs 2.</li>
