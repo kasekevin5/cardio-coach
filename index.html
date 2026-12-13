@@ -75,6 +75,13 @@ button:focus-visible { outline: 3px solid var(--warn); outline-offset: 2px; }
 .slot .sv { font-size: 13px; color: var(--muted); line-height: 1.35; }
 .slot .sv .r { color: var(--run); } .slot .sv .w { color: var(--walk); } .slot .sv .s { color: var(--surge); }
 .slot .tag { flex: none; margin-top: 2px; }
+.slot.wdone { background: color-mix(in srgb, var(--ok) 22%, var(--panel)); border-color: var(--ok); }
+.slot.wdone .sl, .slot.wdone .sc { color: var(--ok); }
+.slot.wdone .sv, .slot.wdone .lvmeter { opacity: .55; }
+.slot.wdone.today { background: color-mix(in srgb, var(--ok) 30%, var(--panel)); }
+.slot.wtodo { border-color: var(--line); }
+.donebadge { flex: none; background: var(--ok); color: var(--on-accent); font-weight: 800; font-size: 14px; letter-spacing: .04em; padding: 5px 8px; border-radius: 8px; white-space: nowrap; }
+.todo { flex: none; font-size: 11px; font-weight: 700; letter-spacing: .08em; color: var(--muted); border: 1px solid var(--line); padding: 4px 6px; border-radius: 6px; white-space: nowrap; }
 .slot .chk { font-size: 13px; font-weight: 700; color: var(--ok); } .slot .chk.none { color: var(--muted); font-weight: 600; }
 .lvmeter { display: flex; gap: 2px; margin-top: auto; padding-top: 6px; } .lvmeter i { flex: 1; height: 4px; border-radius: 2px; background: var(--line); } .lvmeter i.on { background: var(--ok); }
 .log-btn { flex: none; padding: 14px; border-radius: 14px; border: 2px dashed var(--line); font-size: 17px; font-weight: 700; }
@@ -127,6 +134,15 @@ button:focus-visible { outline: 3px solid var(--warn); outline-offset: 2px; }
 .ngrp small { font-size: 13px; font-weight: 700; text-align: center; }
 .ngrp button { width: 46px; height: 44px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); font-size: 20px; font-weight: 700; color: var(--fg); }
 .ngrp button:active { background: var(--fg); color: var(--on-accent); }
+.nstats { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 8px; }
+.ns { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ns + .ns { border-left: 1px solid var(--line); padding-left: 10px; }
+.ns .lbl { font-size: 11px; }
+.ns .v { font-family: var(--f-num); font-size: 32px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ns .big { white-space: nowrap; } .ns .arr { font-size: .55em; margin-right: 2px; vertical-align: .15em; }
+.next .in::first-letter { text-transform: none; }
+.ns.incx .v { color: var(--warn); }
+.sndoff { flex: none; padding: 10px; border-radius: 12px; background: var(--warn); color: var(--on-accent); font-weight: 700; font-size: 16px; }
 .next .meta.incx { font-family: var(--f-num); font-size: 32px; font-weight: 700; color: var(--warn); line-height: 1; }
 .next .in { font-family: var(--f-num); font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .next.soon { border-color: var(--k); background: color-mix(in srgb, var(--k) 14%, transparent); }
@@ -546,20 +562,44 @@ const NOTES = {
   change: [[523, 260, 40], [659, 260, 40], [784, 650, 0]],
   clear: [[784, 110, 20], [988, 110, 20], [1175, 110, 20], [1568, 380, 0]],
 };
-let ac = null, BUF = {};
+let ac = null, BUF = {}, keep = null;
 function ensureAc() {
-  if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch { ac = null; } }
-  if (ac && ac.state !== 'running') { try { ac.resume(); } catch {} }
+  if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); ac.onstatechange = sndBadge; } catch { ac = null; } }
+  if (ac && ac.state !== 'running' && ac.state !== 'closed') { try { const r = ac.resume(); if (r && r.then) r.then(sndBadge, () => {}); } catch {} }
   if (ac && !BUF.change) Object.keys(NOTES).forEach(k => {
     const pcm = chime(NOTES[k], ac.sampleRate), b = ac.createBuffer(1, pcm.length, ac.sampleRate);
     b.getChannelData(0).set(pcm); BUF[k] = b;
   });
+  if (ac && ac.state === 'closed') { ac = null; BUF = {}; keep = null; }
   return ac;
+}
+// v20: iPhone can put the sound engine to sleep (screen idle, switching apps, the app reloading in the
+// background). While a workout runs we keep it awake with a silent loop (it mixes, so music is untouched),
+// wake it on every tap, and if it is still asleep the workout screen says "tap to turn sound back on".
+function keepAlive(on) {
+  if (on) {
+    const c = ensureAc(); if (!c || keep) return;
+    try {
+      const b = c.createBuffer(1, c.sampleRate, c.sampleRate), src = c.createBufferSource(), g = c.createGain();
+      g.gain.value = 0.0001; src.buffer = b; src.loop = true; src.connect(g); g.connect(c.destination); src.start(); keep = src;
+    } catch { keep = null; }
+  } else if (keep) { try { keep.stop(); } catch {} keep = null; }
+}
+const soundOk = () => !!(ac && ac.state === 'running');
+function sndBadge() { const b = $('sndOff'); if (b) b.hidden = !(S && running() && !S.done && !soundOk()); }
+function playNow(kind) {
+  const src = ac.createBufferSource(), g = ac.createGain();
+  src.buffer = BUF[kind]; g.gain.value = AMP[SND.vol] * (kind === 'tick' ? 0.7 : 1); src.connect(g); g.connect(ac.destination); src.start();
 }
 function playTone(kind) {
   const c = ensureAc(); if (!c || !BUF[kind]) return 0;
-  const src = c.createBufferSource(), g = c.createGain();
-  src.buffer = BUF[kind]; g.gain.value = AMP[SND.vol] * (kind === 'tick' ? 0.7 : 1); src.connect(g); g.connect(c.destination); src.start();
+  if (c.state === 'running') playNow(kind);
+  else {
+    // asleep: try to wake it and play as soon as it wakes, but never a stale beep more than 1.5 s late
+    const t0 = Date.now();
+    try { c.resume().then(() => { if (Date.now() - t0 < 1500 && c.state === 'running') playNow(kind); sndBadge(); }, () => {}); } catch {}
+    sndBadge();
+  }
   return BUF[kind].duration * 1000;
 }
 // Cues always mix over your music at full volume. "Lower it" was removed Dec 2026: on Kevin's iPhone
@@ -577,14 +617,16 @@ function cue(kind, text) {
 // also speaks a silent word. Without this the voice cues can stay silent.
 let spoke = false;
 const unlockSound = () => {
-  ensureAc();
+  ensureAc(); if (S && running()) keepAlive(true); sndBadge();
   if (!spoke && SND.voice && window.speechSynthesis) { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); spoke = true; } catch {} }
 };
+['touchend', 'pointerdown', 'click'].forEach(ev => document.addEventListener(ev, () => unlockSound(), { capture: true, passive: true }));
 const buzz = p => { try { navigator.vibrate && navigator.vibrate(p); } catch {} };
 function flash(kind) { const f = $('flash'); f.className = 'flash' + (kind === 'warn' ? ' warn' : ''); f.hidden = false; clearTimeout(flash.t); flash.t = setTimeout(() => f.hidden = true, kind === 'warn' ? 500 : 1200); }
 
 let lock = null;
 async function wake(on) {
+  keepAlive(on);
   try {
     if (on && !lock && 'wakeLock' in navigator) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => lock = null); }
     if (!on && lock) { await lock.release(); lock = null; }
@@ -678,7 +720,7 @@ let wasHidden = false;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { wasHidden = true; pushOnHide(); return; }
   pushOnShow();
-  if (S && running()) wake(true);
+  if (S && running()) { ensureAc(); wake(true); }
   tick(); syncSoon(300);
 });
 function tick() {
@@ -695,11 +737,14 @@ function tick() {
   }
   wasHidden = false;
   const w = S.warned || (S.warned = {}), last = S.idx >= list.length - 1, nx = list[S.idx + 1];
-  if (!last) {
-    if (SND.early && left <= 30500 && left > 11000 && !w.e) { w.e = 1; cue('early', `In 30 seconds, ${sayNext(list, S.idx + 1)}`); flash('warn'); save(); }
-    if (left <= 10500 && left > 4000 && !w.s) { w.s = 1; cue('soon', SND.early ? '' : `Get ready: ${sayNext(list, S.idx + 1)}`); save(); }
-    if (SND.count) for (const n of [3, 2, 1]) if (left <= n * 1000 && left > (n - 1) * 1000 && !w['c' + n]) { w['c' + n] = 1; playTone('tick'); }
-  }
+  // v20: the last step gets the same warnings, counting down to the finish instead of a change
+  const what = last ? 'workout done' : sayNext(list, S.idx + 1);
+  if (SND.early && left <= 30500 && left > 11000 && !w.e) { w.e = 1; cue('early', last ? 'Last 30 seconds.' : `In 30 seconds, ${what}`); flash('warn'); save(); }
+  if (left <= 10500 && left > 4000 && !w.s) { w.s = 1; cue('soon', SND.early ? '' : last ? 'Last 10 seconds.' : `Get ready: ${what}`); save(); }
+  if (SND.count) for (const n of [3, 2, 1]) if (left <= n * 1000 && left > (n - 1) * 1000 && !w['c' + n]) { w['c' + n] = 1; playTone('tick'); }
+  if (!soundOk() && !w.z) { w.z = 1; ensureAc(); }
+  if (soundOk()) w.z = 0;
+  sndBadge();
   renderClock();
 }
 setInterval(tick, 200);
@@ -796,7 +841,7 @@ const meter = (n, cls = 'lvmeter') => `<div class="${cls}">${Array.from({ length
 function render() {
   const on = (id, f) => { const el = $(id); if (el) el.onclick = f; };
   if (!S) renderHome(); else renderSession();
-  on('menu', openMenu); on('go', startPause); on('nx', goNext); on('bk', goBack); on('rs', restart); on('plan', openPlan);
+  on('sndOff', () => { unlockSound(); setTimeout(() => { playTone('tick'); sndBadge(); }, 250); }); on('menu', openMenu); on('go', startPause); on('nx', goNext); on('bk', goBack); on('rs', restart); on('plan', openPlan);
   on('rules1', openRules); on('home', goHome); on('md', finish); on('logPast', () => openLogForm());
   on('sUp', () => adjust('mph', 1)); on('sDn', () => adjust('mph', -1)); on('iUp', () => adjust('inc', 1)); on('iDn', () => adjust('inc', -1));
   document.querySelectorAll('[data-ans]').forEach(b => b.onclick = () => answer(b.dataset.ans, b.dataset.v));
@@ -828,11 +873,12 @@ function renderHome() {
     <span class="lbl">Which workout today?</span>
     <div class="slots">${SLOTS.map(([id, label, code]) => {
       const done = lastDone(id), isToday = done && done.date === t, thisWeek = done && done.date >= ws, owed = false;
-      const tag = isToday ? '<span class="tag ok">✓ TODAY</span>' : '';
+      // v20: done-this-week cards turn green with a big DONE badge; the ones still to do stay plain
+      const tag = thisWeek ? '<span class="donebadge">✓ DONE</span>' : '<span class="todo">TO DO</span>';
       return `
-      <button class="slot ${isToday ? 'today' : ''}" data-slot="${id}">
+      <button class="slot ${thisWeek ? 'wdone' : 'wtodo'} ${isToday ? 'today' : ''}" data-slot="${id}">
         <span class="shead"><span class="sl">${label}</span>${tag}</span><span class="sc">${CODES[code].name}</span>
-        <span class="chk ${thisWeek ? '' : 'none'}">${thisWeek ? `✓ ${isToday ? 'Done today' : dayLabel(done.date)}` : done ? `Last ${dayLabel(done.date)}` : 'Not done yet'}</span>
+        <span class="chk ${thisWeek ? '' : 'none'}">${thisWeek ? (isToday ? 'Done today' : `Done ${DOW[parseDay(done.date).getDay()]}`) : done ? `Last done ${dayLabel(done.date)}` : 'Not done this week'}</span>
         <span class="sv">Level ${LEVELS[code]} · ${summary(code, build(code, LEVELS[code]), bonusTmp(code))}</span>${meter(LEVELS[code])}
       </button>`; }).join('')}</div>
     <button class="log-btn" id="logPast">✓ Log a workout I already did</button>
@@ -873,14 +919,18 @@ function renderSession() {
     </section>
     ${n ? `<section class="next ${n.k}" id="next">
         <div class="row"><span class="lbl">Next · ${esc(n.name.replace(/^(Round|Hill) \d+ of \d+ · /, ''))}</span><span class="in" id="in"></span></div>
-        <div class="row"><span class="big">${arrow} ${ne.mph.toFixed(1)} <span style="font-size:22px">MPH</span></span>
-          <span class="meta ${incx ? 'incx' : ''}">${incx ? (ne.inc > ce.inc ? '▲ ' : '▼ ') : ''}Incline ${ne.inc}</span></div>
+        <div class="nstats">
+          <div class="ns ns-mph"><span class="lbl">Speed</span><span class="big">${arrow ? `<small class="arr">${arrow}</small>` : ''}${ne.mph.toFixed(1)}</span></div>
+          <div class="ns ${incx ? 'incx' : ''}"><span class="lbl">Incline</span><span class="v">${incx ? (ne.inc > ce.inc ? '▲' : '▼') : ''}${ne.inc}</span></div>
+          <div class="ns"><span class="lbl">Lasts</span><span class="v">${mmss(n.min * 60000)}</span></div>
+        </div>
         ${on ? `<span class="offb">${on} vs plan</span>` : ''}
         <div class="nadj"><span class="lbl">Change next</span>
           <span class="ngrp"><button id="sDn" aria-label="Lower next speed 0.1">▼</button><small>Speed</small><button id="sUp" aria-label="Raise next speed 0.1">▲</button></span>
           <span class="ngrp"><button id="iDn" aria-label="Lower next incline 1">▼</button><small>Incline</small><button id="iUp" aria-label="Raise next incline 1">▲</button></span></div>
       </section>`
     : `<section class="next" id="next"><div class="row"><span class="lbl">Last step</span><span class="in" id="in"></span></div><span class="meta">Then the treadmill’s cool-down.</span></section>`}
+    <button class="sndoff" id="sndOff" hidden>🔇 Sound is asleep. Tap here to turn it back on.</button>
     <div class="total"><span id="tot"></span><span>Step ${S.idx + 1} of ${list.length}</span></div>
     <div class="ctrls">
       <button class="b-go ${running() ? 'pause' : ''}" id="go">${running() ? 'Pause' : fresh0 ? 'Start' : 'Resume'}</button>
@@ -1012,7 +1062,7 @@ function renderClock() {
   const list = segs(), c = list[S.idx], e = elapsed(), left = c.min * 60000 - e;
   const before = list.slice(0, S.idx).reduce((a, s) => a + s.min * 60000, 0);
   $('left').textContent = mmss(left);
-  if ($('in')) $('in').textContent = (S.idx < list.length - 1 ? 'in ' : 'ends in ') + mmss(left);
+  if ($('in')) $('in').textContent = (S.idx < list.length - 1 ? 'starts in ' : 'ends in ') + mmss(left);
   if ($('tot')) $('tot').textContent = `${mmss(before + e)} of ${totalMin(list)}:00`;
   const st = stagesOf(list), si = stageAt(st, S.idx), stage = st[si];
   const inStage = list.slice(stage.from, S.idx).reduce((a, s) => a + s.min * 60000, 0) + e;
@@ -1080,7 +1130,7 @@ function openLogForm() {
   });
 }
 
-const APP_VERSION = 19; // match the number in sw.js CACHE
+const APP_VERSION = 20; // match the number in sw.js CACHE
 function openMenu() {
   const active = S && !S.result;
   const prog = SLOTS.map(([id, label, code]) => `
@@ -1147,7 +1197,7 @@ function openRules() {
         <li>The check-in also asks what you’re lifting today and when your cardio is. Before lifting: an easy 8-min warm-up that doesn’t count toward levels. After leg day or full-body day, the app recommends walking workouts; you can still pick a run, with a warning, and a tough day then won’t drop your level.</li>
         <li>After 2+ days off, runs get +0.1 mph or leg walks +1 incline for that session.</li></ul></div>
       <div><h3>Choosing a workout</h3><ul>
-        <li>There’s no set order. Pick the workout that matches what you’re doing today; the ✓ marks show what you’ve done this week.</li></ul></div>
+        <li>There’s no set order. Pick the workout that matches what you’re doing today; green DONE cards show what you’ve done this week.</li></ul></div>
       <div><h3>Knee checks</h3><ul>
         <li>Check the knee during the run, 2–6 hours later, and the next morning</li>
         <li>Never raise speed and incline at the same time</li><li>Hydrate and get electrolytes on run days</li></ul></div>
@@ -1324,8 +1374,12 @@ function upcomingAlerts() {
   const list = segs(), out = [];
   let at = Date.now() + cur().min * 60000 - elapsed();
   for (let j = S.idx + 1; j <= list.length; j++) {
-    if (j === list.length) { out.push({ at, title: 'Workout complete', body: 'Open Cardio Coach to answer the knee check and log it.' }); break; }
-    const what = sayNext(list, j);
+    const what = j === list.length ? 'Last step: workout ends' : sayNext(list, j);
+    if (j === list.length) {
+      if (SND.early) out.push({ at: at - 34000, title: 'Workout ends in 30 s', body: 'Last stretch. Keep going.' });
+      out.push({ at: at - 14000, title: 'Workout ends in 10 s', body: 'Almost done.' });
+      out.push({ at, title: 'Workout complete', body: 'Open Cardio Coach to answer the knee check and log it.' }); break;
+    }
     // banners took about 5 s to reach Kevin's iPhone in testing, so they're sent 4 s early
     if (SND.early) out.push({ at: at - 34000, title: 'Treadmill change in 30 s', body: what });
     out.push({ at: at - 14000, title: 'Change in 10 s', body: what });
