@@ -562,13 +562,23 @@ const NOTES = {
   change: [[523, 260, 40], [659, 260, 40], [784, 650, 0]],
   clear: [[784, 110, 20], [988, 110, 20], [1175, 110, 20], [1568, 380, 0]],
 };
-let ac = null, BUF = {}, keep = null;
+let ac = null, BUF = {}, keep = null, acClock = { t: -1, at: 0 }, acStale = false, rebuiltAt = 0;
+// v21 sound log: every cue the app tries to play, and what state the sound engine was in. Menu → Sound log.
+let SLOG = store.get('sndlog', []); if (!Array.isArray(SLOG)) SLOG = [];
+function slog(what, extra) {
+  SLOG.push([Date.now(), what, ac ? ac.state : 'none', extra || '']);
+  if (SLOG.length > 80) SLOG = SLOG.slice(-80);
+  clearTimeout(slog.t); slog.t = setTimeout(() => store.set('sndlog', SLOG), 400);
+}
 function ensureAc() {
-  if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); ac.onstatechange = sndBadge; } catch { ac = null; } }
+  if (!ac) {
+    try { ac = new (window.AudioContext || window.webkitAudioContext)(); ac.onstatechange = () => { slog('engine', ''); sndBadge(); }; } catch { ac = null; }
+    BUF = {}; keep = null; acClock = { t: -1, at: 0 };
+  }
   if (ac && ac.state !== 'running' && ac.state !== 'closed') { try { const r = ac.resume(); if (r && r.then) r.then(sndBadge, () => {}); } catch {} }
   if (ac && !BUF.change) Object.keys(NOTES).forEach(k => {
     const pcm = chime(NOTES[k], ac.sampleRate), b = ac.createBuffer(1, pcm.length, ac.sampleRate);
-    b.getChannelData(0).set(pcm); BUF[k] = b;
+    b.getChannelData(0).set(pcm); b._k = k; BUF[k] = b;
   });
   if (ac && ac.state === 'closed') { ac = null; BUF = {}; keep = null; }
   return ac;
@@ -585,19 +595,35 @@ function keepAlive(on) {
     } catch { keep = null; }
   } else if (keep) { try { keep.stop(); } catch {} keep = null; }
 }
-const soundOk = () => !!(ac && ac.state === 'running');
+// v21: iPhone (WebKit bugs 263627, 273511) can leave the sound engine "running" but silent, or stuck,
+// after you visit another app. Two checks catch it: the engine's clock must keep moving, and after the
+// app has been hidden we don't trust the old engine at all. The next tap builds a brand-new one.
+function clockStuck() {
+  if (!ac) return true;
+  const now = Date.now(), t = ac.currentTime;
+  if (t !== acClock.t) { acClock = { t, at: now }; return false; }
+  return now - acClock.at > 1500;
+}
+const soundOk = () => !!(ac && ac.state === 'running' && !acStale && !clockStuck());
+function rebuildAc(why) {
+  const old = ac; ac = null; BUF = {}; keep = null;
+  if (old) { try { old.onstatechange = null; old.close(); } catch {} }
+  acStale = false; rebuiltAt = Date.now();
+  ensureAc(); if (S && running()) keepAlive(true);
+  slog('new sound engine', why);
+}
 function sndBadge() { const b = $('sndOff'); if (b) b.hidden = !(S && running() && !S.done && !soundOk()); }
 function playNow(kind) {
   const src = ac.createBufferSource(), g = ac.createGain();
   src.buffer = BUF[kind]; g.gain.value = AMP[SND.vol] * (kind === 'tick' ? 0.7 : 1); src.connect(g); g.connect(ac.destination); src.start();
 }
 function playTone(kind) {
-  const c = ensureAc(); if (!c || !BUF[kind]) return 0;
-  if (c.state === 'running') playNow(kind);
+  const c = ensureAc(); if (!c || !BUF[kind]) { slog(kind, 'no sound engine'); return 0; }
+  if (c.state === 'running') { playNow(kind); slog(kind, acStale ? 'played (not yet re-checked after app was hidden)' : clockStuck() ? 'played (engine clock stuck)' : 'played'); }
   else {
     // asleep: try to wake it and play as soon as it wakes, but never a stale beep more than 1.5 s late
-    const t0 = Date.now();
-    try { c.resume().then(() => { if (Date.now() - t0 < 1500 && c.state === 'running') playNow(kind); sndBadge(); }, () => {}); } catch {}
+    const t0 = Date.now(); slog(kind, 'engine asleep, waking');
+    try { c.resume().then(() => { if (Date.now() - t0 < 1500 && c.state === 'running') { playNow(kind); slog(kind, 'played after wake'); } else slog(kind, 'woke too late, skipped'); sndBadge(); }, () => slog(kind, 'wake refused')); } catch {}
     sndBadge();
   }
   return BUF[kind].duration * 1000;
@@ -617,7 +643,13 @@ function cue(kind, text) {
 // also speaks a silent word. Without this the voice cues can stay silent.
 let spoke = false;
 const unlockSound = () => {
-  ensureAc(); if (S && running()) keepAlive(true); sndBadge();
+  const bad = ac && (acStale || ac.state !== 'running' || clockStuck());
+  if (bad && Date.now() - rebuiltAt > 1000) {
+    rebuildAc(acStale ? 'tap after app was hidden' : 'tap, old engine was ' + ac.state);
+    // let him hear that sound is back
+    if (S && running() && !S.done) setTimeout(() => playTone('tick'), 150);
+  } else ensureAc();
+  if (S && running()) keepAlive(true); sndBadge();
   if (!spoke && SND.voice && window.speechSynthesis) { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); spoke = true; } catch {} }
 };
 ['touchend', 'pointerdown', 'click'].forEach(ev => document.addEventListener(ev, () => unlockSound(), { capture: true, passive: true }));
@@ -718,9 +750,10 @@ function answer(key, val) {
 // ---------- ticking: warnings before every change ----------
 let wasHidden = false;
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { wasHidden = true; pushOnHide(); return; }
-  pushOnShow();
+  if (document.hidden) { wasHidden = true; if (ac) acStale = true; slog('app hidden', ''); pushOnHide(); return; }
+  slog('app back', ''); pushOnShow();
   if (S && running()) { ensureAc(); wake(true); }
+  sndBadge();
   tick(); syncSoon(300);
 });
 function tick() {
@@ -841,7 +874,7 @@ const meter = (n, cls = 'lvmeter') => `<div class="${cls}">${Array.from({ length
 function render() {
   const on = (id, f) => { const el = $(id); if (el) el.onclick = f; };
   if (!S) renderHome(); else renderSession();
-  on('sndOff', () => { unlockSound(); setTimeout(() => { playTone('tick'); sndBadge(); }, 250); }); on('menu', openMenu); on('go', startPause); on('nx', goNext); on('bk', goBack); on('rs', restart); on('plan', openPlan);
+  on('sndOff', () => { unlockSound(); setTimeout(() => { if (!soundOk()) playTone('tick'); sndBadge(); }, 400); }); on('menu', openMenu); on('go', startPause); on('nx', goNext); on('bk', goBack); on('rs', restart); on('plan', openPlan);
   on('rules1', openRules); on('home', goHome); on('md', finish); on('logPast', () => openLogForm());
   on('sUp', () => adjust('mph', 1)); on('sDn', () => adjust('mph', -1)); on('iUp', () => adjust('inc', 1)); on('iDn', () => adjust('inc', -1));
   document.querySelectorAll('[data-ans]').forEach(b => b.onclick = () => answer(b.dataset.ans, b.dataset.v));
@@ -930,7 +963,7 @@ function renderSession() {
           <span class="ngrp"><button id="iDn" aria-label="Lower next incline 1">▼</button><small>Incline</small><button id="iUp" aria-label="Raise next incline 1">▲</button></span></div>
       </section>`
     : `<section class="next" id="next"><div class="row"><span class="lbl">Last step</span><span class="in" id="in"></span></div><span class="meta">Then the treadmill’s cool-down.</span></section>`}
-    <button class="sndoff" id="sndOff" hidden>🔇 Sound is asleep. Tap here to turn it back on.</button>
+    <button class="sndoff" id="sndOff" hidden>🔇 Sound is off. Tap anywhere to turn it back on.</button>
     <div class="total"><span id="tot"></span><span>Step ${S.idx + 1} of ${list.length}</span></div>
     <div class="ctrls">
       <button class="b-go ${running() ? 'pause' : ''}" id="go">${running() ? 'Pause' : fresh0 ? 'Start' : 'Resume'}</button>
@@ -1130,7 +1163,7 @@ function openLogForm() {
   });
 }
 
-const APP_VERSION = 20; // match the number in sw.js CACHE
+const APP_VERSION = 21; // match the number in sw.js CACHE
 function openMenu() {
   const active = S && !S.result;
   const prog = SLOTS.map(([id, label, code]) => `
@@ -1160,7 +1193,8 @@ function openMenu() {
       openMenu(); unlockSound(); toast('Saved. It stays this way until you change it.'); if (k !== 'early' && k !== 'count') setTimeout(() => cue('change', 'Run, 5.8'), 250);
     });
     const on = (id, f) => { const el = $(id); if (el) el.onclick = f; };
-    on('testSnd', () => { unlockSound(); setTimeout(() => cue('change', 'Run, 5.8'), 250); });
+    on('testSnd', () => { unlockSound(); testAllSounds(); });
+    on('sndLog', openSndLog);
     on('rules3', openRules); on('install', openInstall); on('change', goHome); on('logPast2', () => { LF = null; openLogForm(); });
     on('undo', () => { const h = undoLast(); render(); openMenu(); if (h) toast(`Removed ${SLOT[h.slot].label} on ${dayLabel(h.date)}. Levels are back to before it.`); });
     on('lvReset', () => { ADJ = ADJ0(); META.adjAt = Date.now(); saveAll(); render(); openMenu(); toast('Back to the plan’s speeds and inclines.'); });
@@ -1177,7 +1211,32 @@ function soundCard() {
     <span class="lbl">Cue</span>${row('voice', [['1', 'Voice + tone'], ['0', 'Tone only']])}
     <span class="lbl">Tone volume</span>${row('vol', [['normal', 'Normal'], ['loud', 'Loud'], ['max', 'Max']])}
     <p class="note">Cues play over your music and never pause it. Change songs from Control Center so this app stays on screen. If you switch to another app, iPhone freezes this one and it can’t play sounds: turn on Alerts in other apps below to get banners instead. Ring switch must be off silent.</p>
-    <button class="chip-btn" id="testSnd">▶ Test the cue</button></div>`;
+    <div class="row2"><button class="chip-btn" id="testSnd">▶ Test every sound</button><button class="chip-btn" id="sndLog">Sound log</button></div></div>`;
+}
+// v21: plays every workout sound in order, the way a step change sounds in a real workout.
+const TEST_SEQ = [['early', '30-second heads-up'], ['soon', '10-second chime'], ['tick', '3'], ['tick', '2'], ['tick', '1'], ['change', 'Change!'], ['clear', 'Workout complete']];
+function testAllSounds() {
+  clearTimeout(testAllSounds.t); slog('sound test', 'started');
+  let i = 0;
+  const step = () => {
+    const [k, label] = TEST_SEQ[i]; toast(`Sound test ${i + 1} of ${TEST_SEQ.length}: ${label}`);
+    cue(k, i === 0 ? 'In 30 seconds, run, 5.8' : k === 'change' ? 'Run, 5.8' : '');
+    if (++i < TEST_SEQ.length) testAllSounds.t = setTimeout(step, k === 'tick' ? 1000 : 1700);
+    else testAllSounds.t = setTimeout(() => (soundOk() ? toast('Sound test done. Did you hear all 7 sounds?', 'If not: ring switch off silent, volume up, then send a screenshot of Menu → Sound log.') : toast('The sound engine is asleep.', 'Tap anywhere, then run the test again.')), 1800);
+  };
+  setTimeout(step, 250);
+}
+function openSndLog() {
+  const t = ms => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+  const NAME = { early: '30-second heads-up', soon: '10-second chime', tick: '3-2-1 beep', change: 'Change chime', clear: 'Finish chime' };
+  const rows = SLOG.slice().reverse().map(([at, what, st, x]) =>
+    `<div class="hrow"><div><b>${t(at)} · ${esc(NAME[what] || what)}</b><small>engine: ${esc(st)}${x ? ' · ' + esc(x) : ''}</small></div></div>`).join('');
+  sheet('sndlog', `<div class="sheet-head"><h2>Sound log</h2><button class="chip-btn" id="close">Close</button></div>
+    <p class="note">The last 80 sounds the app tried to play, newest first. “played” means the app sent it to the speaker. If a sound says played but you didn’t hear it, send me a screenshot of this screen with the time it happened.</p>
+    ${rows || '<p class="note">Nothing yet.</p>'}
+    <button class="chip-btn" id="sndLogClear">Clear the log</button>`, sh => {
+    const b = sh.querySelector('#sndLogClear'); if (b) b.onclick = () => { SLOG = []; store.set('sndlog', SLOG); openSndLog(); };
+  });
 }
 function keptCard() {
   const rows = [['Runs and surges', ADJ.run.run], ['Walk blocks on run days', ADJ.run.walk], ['Leg-day walks', ADJ.legs.walk]].filter(([, o]) => o.mph || o.inc);
